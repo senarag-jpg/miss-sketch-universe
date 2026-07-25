@@ -291,6 +291,26 @@ select{
 .crumb button{background:none;border:none;color:var(--gold-dim);font-size:12px;padding:0;}
 .crumb button:hover{color:var(--gold-bright);}
 
+.gate-wrap{max-width:380px;margin:60px auto 0;text-align:center;}
+.gate-wrap h2{font-family:'Cormorant Garamond',serif;font-size:30px;color:var(--cream);margin:0 0 10px;}
+.gate-wrap p{color:var(--text-dim);font-size:13.5px;margin:0 0 22px;}
+.gate-input{
+  width:100%;background:var(--navy-elev);border:1px solid var(--hairline);border-radius:10px;
+  padding:13px 16px;color:var(--text);font-size:16px;letter-spacing:.08em;text-align:center;
+  margin-bottom:14px;font-family:inherit;
+}
+.gate-input:focus{outline:none;border-color:var(--gold);}
+.gate-actions{display:flex;gap:10px;justify-content:center;}
+
+.score-display-wrap{display:flex;flex-direction:column;align-items:center;}
+.score-input-field{
+  font-family:'Cormorant Garamond',serif;font-weight:700;font-size:58px;color:var(--gold-bright);
+  width:150px;text-align:center;line-height:1;background:transparent;border:none;
+  border-bottom:2px solid var(--hairline);outline:none;-moz-appearance:textfield;padding-bottom:4px;
+}
+.score-input-field::-webkit-outer-spin-button,.score-input-field::-webkit-inner-spin-button{-webkit-appearance:none;margin:0;}
+.score-input-field:focus{border-bottom-color:var(--gold);}
+
 .setup-banner{
   background:rgba(201,138,39,.12);border:1px solid var(--amber);color:var(--amber);
   padding:14px 18px;border-radius:10px;font-size:13px;line-height:1.6;margin:16px auto;max-width:640px;
@@ -337,7 +357,19 @@ try{
    ========================================================= */
 const COUNTRIES = ["BRAZIL","CAMBODIA","COLOMBIA","INDIA","INDONESIA","JAMAICA","JAPAN","MYANMAR","PALESTINE","PANAMA","PARAGUAY","PERU","PHILIPPINES","RUSSIA","SERBIA","SINGAPORE","SOUTH AFRICA","SPAIN","THAILAND","VENEZUELA","VIETNAM"];
 
-const JUDGES = ["Judge 1","Judge 2","Judge 3","Judge 4","Judge 5","Judge 6","Judge 7"];
+const JUDGE_KEYS = {
+  "Judge 1": "1101",
+  "Judge 2": "1102",
+  "Judge 3": "1103",
+  "Judge 4": "1104",
+  "Judge 5": "1105",
+  "Judge 6": "1106",
+  "Judge 7": "1107"
+};
+const JUDGES = Object.keys(JUDGE_KEYS);
+const ADMIN_PASSKEY = "backstage2026";
+/* NOTE: These are simple client-side passkeys — enough to stop casual
+   access between judges, but visible to anyone who views page source. */
 
 const ROUNDS = [
   {id:"portraits",        phase:"Preliminary Competition", name:"Beauty Portraits",  photos:1},
@@ -567,6 +599,8 @@ const state = {
   adminRoundSel:ROUNDS[0].id,
   adminDrill:null,
   confirmFinalize:false,
+  pendingJudge:null,
+  adminAuthed:false,
 };
 
 function toast(msg){
@@ -602,6 +636,7 @@ function render(){
   else if(state.view==="judgeName") container.appendChild(JudgeName());
   else if(state.view==="judgeRounds") container.appendChild(JudgeRounds());
   else if(state.view==="judgeRating") container.appendChild(JudgeRating());
+  else if(state.view==="adminGate") container.appendChild(AdminGate());
   else if(state.view==="adminOverview") container.appendChild(AdminShell());
   app.appendChild(main);
 
@@ -628,7 +663,7 @@ function Topbar(){
     const homeBtn = document.createElement("button");
     homeBtn.className = "link-btn";
     homeBtn.textContent = "Home";
-    homeBtn.onclick = ()=>{ state.view="landing"; state.judge=null; state.roundId=null; render(); };
+    homeBtn.onclick = ()=>{ state.view="landing"; state.judge=null; state.roundId=null; state.pendingJudge=null; state.adminAuthed=false; render(); };
     right.appendChild(homeBtn);
   }
   bar.appendChild(right);
@@ -660,29 +695,99 @@ function Landing(){
     </div>
   `;
   wrap.querySelector("#goJudge").onclick = ()=>{ state.view="judgeName"; render(); };
-  wrap.querySelector("#goAdmin").onclick = async ()=>{
-    state.view="adminOverview"; state.adminTab="overview"; render();
-    await refreshAdminData();
+  wrap.querySelector("#goAdmin").onclick = ()=>{
+    if(state.adminAuthed){
+      state.view="adminOverview"; state.adminTab="overview"; render();
+      refreshAdminData();
+    } else {
+      state.view="adminGate"; render();
+    }
   };
+  return wrap;
+}
+
+function AdminGate(){
+  const wrap = document.createElement("div");
+  wrap.innerHTML = `
+    <div class="gate-wrap">
+      <div class="eyebrow" style="font-size:11px;letter-spacing:.3em;color:var(--gold-dim);text-transform:uppercase;margin-bottom:10px;">Backstage</div>
+      <h2>Host Access</h2>
+      <p>Enter the host passkey to open the dashboard.</p>
+      <input type="password" class="gate-input" id="adminPassInput" placeholder="Passkey" autofocus>
+      <div class="gate-actions">
+        <button class="btn ghost" id="cancelGate">Cancel</button>
+        <button class="btn" id="submitGate">Unlock &rarr;</button>
+      </div>
+    </div>
+  `;
+  const input = wrap.querySelector("#adminPassInput");
+  const submit = ()=>{
+    if(input.value === ADMIN_PASSKEY){
+      state.adminAuthed = true;
+      state.view="adminOverview"; state.adminTab="overview";
+      render();
+      refreshAdminData();
+    } else {
+      toast("Incorrect passkey");
+      input.value="";
+      input.focus();
+    }
+  };
+  wrap.querySelector("#submitGate").onclick = submit;
+  input.addEventListener("keydown", (e)=>{ if(e.key==="Enter") submit(); });
+  wrap.querySelector("#cancelGate").onclick = ()=>{ state.view="landing"; render(); };
   return wrap;
 }
 
 function JudgeName(){
   const wrap = document.createElement("div");
+
+  if(state.pendingJudge){
+    wrap.innerHTML = `
+      <div class="gate-wrap">
+        <div class="eyebrow" style="font-size:11px;letter-spacing:.3em;color:var(--gold-dim);text-transform:uppercase;margin-bottom:10px;">Step 2 of 2</div>
+        <h2>${state.pendingJudge}'s Passkey</h2>
+        <p>Enter your personal passkey to open your scoring panel.</p>
+        <input type="password" class="gate-input" id="judgePassInput" placeholder="Passkey" autofocus>
+        <div class="gate-actions">
+          <button class="btn ghost" id="cancelJudgeGate">&larr; Choose different judge</button>
+          <button class="btn" id="submitJudgeGate">Unlock &rarr;</button>
+        </div>
+      </div>
+    `;
+    const input = wrap.querySelector("#judgePassInput");
+    const submit = ()=>{
+      if(input.value === JUDGE_KEYS[state.pendingJudge]){
+        state.judge = state.pendingJudge;
+        state.pendingJudge = null;
+        state.view="judgeRounds";
+        render();
+      } else {
+        toast("Incorrect passkey");
+        input.value="";
+        input.focus();
+      }
+    };
+    wrap.querySelector("#submitJudgeGate").onclick = submit;
+    input.addEventListener("keydown",(e)=>{ if(e.key==="Enter") submit(); });
+    wrap.querySelector("#cancelJudgeGate").onclick = ()=>{ state.pendingJudge=null; render(); };
+    return wrap;
+  }
+
   wrap.innerHTML = `
     <div class="hero" style="margin-bottom:0;">
       <div class="eyebrow">Step 1 of 2</div>
       <h1 style="font-size:38px;">Who's Judging?</h1>
-      <p>Select your name to load your scoring panel.</p>
+      <p>Select your name, then enter your personal passkey.</p>
     </div>
     <div class="judge-grid" id="judgeGrid"></div>
   `;
   const grid = wrap.querySelector("#judgeGrid");
   JUDGES.forEach(j=>{
     const b = document.createElement("button");
-    b.className = "judge-pick" + (state.judge===j ? " active":"");
+    b.className = "judge-pick";
     b.textContent = j;
-    b.onclick = ()=>{ state.judge=j; state.view="judgeRounds"; render(); };
+    b.onclick = ()=>{ state.pendingJudge=j; render(); };
     grid.appendChild(b);
   });
   return wrap;
@@ -823,10 +928,13 @@ function JudgeRating(){
     <div class="score-panel">
       <div class="score-input-row">
         <button class="stepper-btn" id="minus">&minus;</button>
-        <div class="score-display" id="scoreDisplay">${state.draftScore.toFixed(1)}<span class="range">out of 10.0</span></div>
+        <div class="score-display-wrap">
+          <input type="number" class="score-input-field" id="scoreDisplay" value="${state.draftScore.toFixed(1)}" step="0.1" min="7" max="10">
+          <span class="range">out of 10.0</span>
+        </div>
         <button class="stepper-btn" id="plus">&#43;</button>
       </div>
-      <div class="score-hint">Scores range from 7.0 to 10.0, in increments of 0.1</div>
+      <div class="score-hint">Type a score, or use &minus; / &#43; &middot; range 7.0&ndash;10.0</div>
       <div class="rating-actions">
         <button class="btn ghost" id="prevBtn" ${state.countryIdx===0?'disabled':''}>&larr; Previous</button>
         <button class="btn big" id="saveNextBtn">${state.entry.scores[country]!==undefined?"Update & Next":"Save & Next"} &rarr;</button>
@@ -862,10 +970,18 @@ function JudgeRating(){
   function setScore(v){
     v = Math.max(7, Math.min(10, Math.round(v*10)/10));
     state.draftScore = v;
-    disp.childNodes[0].nodeValue = v.toFixed(1);
+    disp.value = v.toFixed(1);
   }
   wrap.querySelector("#minus").onclick = ()=> setScore(state.draftScore-0.1);
   wrap.querySelector("#plus").onclick = ()=> setScore(state.draftScore+0.1);
+  disp.addEventListener("input", ()=>{
+    const v = parseFloat(disp.value);
+    if(!isNaN(v)) state.draftScore = v;
+  });
+  disp.addEventListener("blur", ()=> setScore(state.draftScore));
+  disp.addEventListener("keydown", (e)=>{
+    if(e.key==="Enter"){ e.preventDefault(); setScore(state.draftScore); disp.blur(); }
+  });
 
   wrap.querySelector("#prevBtn").onclick = ()=>{
     if(state.countryIdx>0){
@@ -876,9 +992,11 @@ function JudgeRating(){
     }
   };
   wrap.querySelector("#saveNextBtn").onclick = async ()=>{
-    state.entry.scores[country] = Math.round(state.draftScore*10)/10;
+    const clamped = Math.max(7, Math.min(10, Math.round(state.draftScore*10)/10));
+    state.draftScore = clamped;
+    state.entry.scores[country] = clamped;
     await saveEntry(state.roundId, state.judge, state.entry);
-    toast(`Saved ${country} — ${state.draftScore.toFixed(1)}`);
+    toast(`Saved ${country} — ${clamped.toFixed(1)}`);
     if(state.countryIdx < COUNTRIES.length-1){
       state.countryIdx++;
       const c = COUNTRIES[state.countryIdx];
