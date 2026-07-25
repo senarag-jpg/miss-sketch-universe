@@ -1,0 +1,1206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Miss Sketch Universe — Judging Portal</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,600&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+<!-- Firebase (free tier) — replaces Claude's window.storage so this works as a standalone site -->
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+
+<style>
+:root{
+  --navy-deep:#080a14;
+  --navy:#0e1220;
+  --navy-elev:#161b2e;
+  --navy-elev-2:#1e2438;
+  --hairline:#2a3050;
+  --gold:#c9a227;
+  --gold-bright:#e8c766;
+  --gold-dim:#8a7130;
+  --cream:#f3ecd9;
+  --text:#e9e6da;
+  --text-dim:#9aa0b8;
+  --text-faint:#5c6280;
+  --crimson:#9c2b3a;
+  --emerald:#2f8f5b;
+  --amber:#c98a27;
+  --shadow: 0 20px 60px rgba(0,0,0,.5);
+}
+*{box-sizing:border-box;}
+html,body{margin:0;padding:0;}
+body{
+  background:
+    radial-gradient(1200px 600px at 50% -10%, rgba(201,162,39,.08), transparent 60%),
+    var(--navy-deep);
+  color:var(--text);
+  font-family:'Inter',system-ui,sans-serif;
+  min-height:100vh;
+  -webkit-font-smoothing:antialiased;
+}
+.serif{font-family:'Cormorant Garamond',serif;}
+::selection{background:var(--gold-dim);color:var(--navy-deep);}
+a{color:inherit;}
+button{font-family:inherit;cursor:pointer;}
+input[type=number]{font-family:inherit;}
+
+#app{min-height:100vh;display:flex;flex-direction:column;}
+.topbar{
+  position:sticky;top:0;z-index:40;
+  display:flex;align-items:center;justify-content:space-between;
+  padding:14px 22px;
+  background:rgba(8,10,20,.86);
+  backdrop-filter:blur(10px);
+  border-bottom:1px solid var(--hairline);
+}
+.brand{display:flex;align-items:center;gap:10px;}
+.brand .crown{color:var(--gold);font-size:20px;line-height:1;}
+.brand-text{display:flex;flex-direction:column;line-height:1.05;}
+.brand-text .title{font-family:'Cormorant Garamond',serif;font-weight:700;font-size:20px;letter-spacing:.04em;color:var(--cream);}
+.brand-text .sub{font-size:10px;letter-spacing:.18em;color:var(--gold-dim);text-transform:uppercase;}
+.topbar-right{display:flex;align-items:center;gap:14px;font-size:13px;color:var(--text-dim);}
+.chip{
+  border:1px solid var(--hairline);border-radius:999px;padding:5px 12px;
+  font-size:12px;color:var(--text-dim);background:var(--navy-elev);
+}
+.link-btn{
+  background:none;border:none;color:var(--gold-bright);font-size:13px;
+  text-decoration:none;padding:6px 10px;border-radius:8px;
+}
+.link-btn:hover{background:var(--navy-elev);}
+
+main{flex:1;display:flex;flex-direction:column;align-items:center;padding:34px 18px 70px;}
+.container{width:100%;max-width:1080px;}
+
+.hero{text-align:center;margin:26px 0 40px;}
+.hero .eyebrow{font-size:11px;letter-spacing:.3em;color:var(--gold-dim);text-transform:uppercase;margin-bottom:14px;}
+.hero h1{font-family:'Cormorant Garamond',serif;font-weight:700;font-size:52px;margin:0 0 10px;color:var(--cream);letter-spacing:.01em;}
+.hero h1 em{font-style:italic;color:var(--gold-bright);}
+.hero p{color:var(--text-dim);font-size:15px;max-width:520px;margin:0 auto;}
+.hero-rule{width:70px;height:1px;background:linear-gradient(90deg,transparent,var(--gold),transparent);margin:20px auto 0;}
+
+.role-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:30px;}
+@media(max-width:680px){.role-grid{grid-template-columns:1fr;}}
+.role-card{
+  background:linear-gradient(160deg,var(--navy-elev),var(--navy));
+  border:1px solid var(--hairline);border-radius:16px;padding:30px 26px;
+  text-align:left;position:relative;overflow:hidden;transition:.2s border-color,.2s transform;
+}
+.role-card:hover{border-color:var(--gold-dim);transform:translateY(-2px);}
+.role-card .num{font-family:'Cormorant Garamond',serif;font-size:13px;color:var(--gold-dim);letter-spacing:.2em;text-transform:uppercase;}
+.role-card h2{font-family:'Cormorant Garamond',serif;font-size:28px;margin:8px 0 8px;color:var(--cream);}
+.role-card p{color:var(--text-dim);font-size:13.5px;line-height:1.5;margin:0 0 20px;}
+.btn{
+  display:inline-flex;align-items:center;gap:8px;
+  background:var(--gold);color:var(--navy-deep);border:none;
+  font-weight:700;font-size:13.5px;padding:11px 20px;border-radius:9px;
+  letter-spacing:.02em;
+}
+.btn:hover{background:var(--gold-bright);}
+.btn.secondary{background:transparent;color:var(--gold-bright);border:1px solid var(--gold-dim);}
+.btn.secondary:hover{background:rgba(201,162,39,.08);}
+.btn.ghost{background:transparent;color:var(--text-dim);border:1px solid var(--hairline);}
+.btn.ghost:hover{color:var(--text);border-color:var(--text-faint);}
+.btn.danger{background:var(--crimson);color:var(--cream);}
+.btn.danger:hover{filter:brightness(1.1);}
+.btn:disabled{opacity:.35;cursor:not-allowed;}
+.btn.block{width:100%;justify-content:center;}
+.btn.big{padding:14px 26px;font-size:15px;}
+
+.judge-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:18px;}
+@media(max-width:600px){.judge-grid{grid-template-columns:repeat(2,1fr);}}
+.judge-pick{
+  background:var(--navy-elev);border:1px solid var(--hairline);border-radius:12px;
+  padding:18px 10px;text-align:center;color:var(--text);font-size:14px;font-weight:600;
+  transition:.15s;
+}
+.judge-pick:hover{border-color:var(--gold);color:var(--gold-bright);}
+.judge-pick.active{border-color:var(--gold);background:rgba(201,162,39,.1);color:var(--gold-bright);}
+
+.section-head{display:flex;align-items:baseline;justify-content:space-between;margin:34px 0 14px;flex-wrap:wrap;gap:8px;}
+.section-head h3{font-family:'Cormorant Garamond',serif;font-size:22px;color:var(--cream);margin:0;letter-spacing:.03em;}
+.section-head .phase-tag{font-size:11px;color:var(--gold-dim);letter-spacing:.18em;text-transform:uppercase;}
+
+.round-list{display:flex;flex-direction:column;gap:10px;}
+.round-row{
+  display:flex;align-items:center;justify-content:space-between;gap:14px;
+  background:var(--navy-elev);border:1px solid var(--hairline);border-radius:12px;
+  padding:16px 18px;transition:.15s;
+}
+.round-row:hover{border-color:var(--gold-dim);}
+.round-row .rname{display:flex;flex-direction:column;gap:3px;}
+.round-row .rname .name{font-family:'Cormorant Garamond',serif;font-weight:700;font-size:19px;color:var(--cream);}
+.round-row .rname .meta{font-size:11.5px;color:var(--text-faint);letter-spacing:.03em;}
+.status-pill{font-size:11px;padding:5px 11px;border-radius:999px;font-weight:600;letter-spacing:.03em;white-space:nowrap;}
+.status-pill.notstarted{background:rgba(154,160,184,.12);color:var(--text-dim);}
+.status-pill.inprogress{background:rgba(201,138,39,.15);color:var(--amber);}
+.status-pill.finalized{background:rgba(47,143,91,.18);color:var(--emerald);}
+.round-row-right{display:flex;align-items:center;gap:12px;}
+
+.rating-top{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:22px;}
+.progress-wrap{flex:1;min-width:180px;}
+.progress-label{font-size:11.5px;color:var(--text-dim);margin-bottom:6px;display:flex;justify-content:space-between;}
+.progress-bar{height:6px;border-radius:99px;background:var(--navy-elev-2);overflow:hidden;}
+.progress-fill{height:100%;background:linear-gradient(90deg,var(--gold-dim),var(--gold-bright));border-radius:99px;transition:width .3s;}
+
+.stage{
+  background:radial-gradient(700px 300px at 50% 0%, rgba(201,162,39,.10), transparent 65%), var(--navy-elev);
+  border:1px solid var(--hairline);border-radius:18px;padding:34px 26px;text-align:center;position:relative;
+}
+.stage .country-eyebrow{font-size:11px;letter-spacing:.3em;color:var(--gold-dim);text-transform:uppercase;margin-bottom:8px;}
+.stage h2{font-family:'Cormorant Garamond',serif;font-size:42px;font-weight:700;margin:0 0 22px;color:var(--cream);letter-spacing:.02em;}
+
+.photo-row{display:flex;gap:16px;justify-content:center;flex-wrap:wrap;margin-bottom:8px;}
+.photo-card{
+  position:relative;border-radius:12px;overflow:hidden;border:1px solid var(--hairline);
+  background:var(--navy-elev-2);width:100%;max-width:360px;aspect-ratio:3/4;
+}
+.photo-row:has(.photo-card:only-child) .photo-card{max-width:420px;}
+.photo-card img{width:100%;height:100%;object-fit:cover;display:block;}
+.photo-card .sash{
+  position:absolute;top:14px;left:-38px;transform:rotate(-40deg);
+  background:var(--gold);color:var(--navy-deep);font-size:10px;font-weight:800;
+  letter-spacing:.14em;padding:4px 44px;text-transform:uppercase;
+  box-shadow:0 4px 10px rgba(0,0,0,.35);
+}
+.photo-missing{
+  width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:8px;color:var(--text-faint);padding:20px;text-align:center;
+}
+.photo-missing .icon{font-size:26px;opacity:.5;}
+.photo-missing .txt{font-size:12px;letter-spacing:.03em;}
+
+.score-panel{margin-top:26px;display:flex;flex-direction:column;align-items:center;gap:14px;}
+.score-input-row{display:flex;align-items:center;gap:14px;}
+.stepper-btn{
+  width:42px;height:42px;border-radius:50%;border:1px solid var(--hairline);background:var(--navy-elev-2);
+  color:var(--gold-bright);font-size:20px;display:flex;align-items:center;justify-content:center;font-weight:700;
+}
+.stepper-btn:hover{border-color:var(--gold);}
+.stepper-btn:active{transform:scale(.94);}
+.score-display{
+  font-family:'Cormorant Garamond',serif;font-weight:700;font-size:58px;color:var(--gold-bright);
+  min-width:150px;text-align:center;line-height:1;
+}
+.score-display .range{font-size:15px;color:var(--text-faint);font-family:'Inter',sans-serif;display:block;margin-top:6px;letter-spacing:.05em;}
+.score-hint{font-size:11.5px;color:var(--text-faint);}
+.rating-actions{display:flex;gap:10px;margin-top:6px;flex-wrap:wrap;justify-content:center;}
+
+.nav-strip{display:flex;gap:8px;flex-wrap:wrap;margin-top:26px;justify-content:center;}
+.nav-chip{
+  width:38px;height:38px;border-radius:9px;border:1px solid var(--hairline);
+  display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;
+  color:var(--text-faint);background:var(--navy-elev-2);position:relative;
+}
+.nav-chip.scored{border-color:var(--emerald);color:var(--emerald);background:rgba(47,143,91,.08);}
+.nav-chip.current{border-color:var(--gold);color:var(--gold-bright);box-shadow:0 0 0 2px rgba(201,162,39,.25);}
+
+.rating-layout{display:grid;grid-template-columns:1fr 300px;gap:22px;align-items:start;}
+@media(max-width:900px){.rating-layout{grid-template-columns:1fr;}}
+.side-panel{
+  background:var(--navy-elev);border:1px solid var(--hairline);border-radius:14px;padding:18px;
+  position:sticky;top:80px;
+}
+.side-panel h4{font-family:'Cormorant Garamond',serif;font-size:17px;margin:0 0 4px;color:var(--cream);}
+.side-panel .side-sub{font-size:11px;color:var(--text-faint);margin-bottom:14px;}
+.lb-row{
+  display:flex;align-items:center;justify-content:space-between;padding:8px 4px;
+  border-bottom:1px solid var(--hairline);font-size:13px;
+}
+.lb-row:last-child{border-bottom:none;}
+.lb-rank{color:var(--gold-dim);font-weight:700;width:22px;font-size:12px;}
+.lb-country{flex:1;color:var(--text);letter-spacing:.02em;}
+.lb-score{color:var(--gold-bright);font-weight:700;font-family:'Cormorant Garamond',serif;font-size:16px;}
+.lb-empty{color:var(--text-faint);font-size:12.5px;padding:10px 4px;}
+
+.final-banner{
+  display:flex;align-items:center;gap:10px;background:rgba(47,143,91,.1);
+  border:1px solid rgba(47,143,91,.35);color:var(--emerald);border-radius:10px;
+  padding:12px 16px;font-size:13px;margin-bottom:18px;
+}
+.results-table{width:100%;border-collapse:collapse;margin-top:8px;}
+.results-table th{
+  text-align:left;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--text-faint);
+  padding:10px 12px;border-bottom:1px solid var(--hairline);font-weight:600;
+}
+.results-table td{padding:11px 12px;border-bottom:1px solid var(--hairline);font-size:14px;color:var(--text);}
+.results-table tr:hover td{background:rgba(255,255,255,.02);}
+.rank-badge{
+  display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;
+  font-size:12px;font-weight:800;background:var(--navy-elev-2);color:var(--text-dim);
+}
+.rank-badge.gold{background:var(--gold);color:var(--navy-deep);}
+.rank-badge.silver{background:#c7c9d6;color:var(--navy-deep);}
+.rank-badge.bronze{background:#b8804a;color:var(--navy-deep);}
+.score-cell{font-family:'Cormorant Garamond',serif;font-weight:700;font-size:17px;color:var(--gold-bright);}
+.dim-cell{color:var(--text-faint);}
+
+.modal-overlay{
+  position:fixed;inset:0;background:rgba(4,5,10,.72);backdrop-filter:blur(3px);
+  display:flex;align-items:center;justify-content:center;z-index:100;padding:20px;
+}
+.modal{
+  background:var(--navy-elev);border:1px solid var(--hairline);border-radius:16px;
+  padding:28px;max-width:420px;width:100%;box-shadow:var(--shadow);
+}
+.modal h3{font-family:'Cormorant Garamond',serif;font-size:24px;margin:0 0 10px;color:var(--cream);}
+.modal p{color:var(--text-dim);font-size:14px;line-height:1.55;margin:0 0 22px;}
+.modal-actions{display:flex;gap:10px;justify-content:flex-end;}
+
+.admin-tabs{display:flex;gap:6px;margin-bottom:24px;border-bottom:1px solid var(--hairline);flex-wrap:wrap;}
+.admin-tab{
+  background:none;border:none;color:var(--text-dim);padding:10px 16px;font-size:13.5px;font-weight:600;
+  border-bottom:2px solid transparent;letter-spacing:.02em;
+}
+.admin-tab.active{color:var(--gold-bright);border-bottom-color:var(--gold);}
+.matrix-wrap{overflow-x:auto;border:1px solid var(--hairline);border-radius:12px;}
+table.matrix{width:100%;border-collapse:collapse;min-width:640px;}
+table.matrix th,table.matrix td{padding:12px 14px;border-bottom:1px solid var(--hairline);text-align:center;font-size:13px;}
+table.matrix th{background:var(--navy-elev);color:var(--text-dim);font-weight:600;letter-spacing:.02em;font-size:12px;}
+table.matrix th:first-child,table.matrix td:first-child{text-align:left;position:sticky;left:0;background:var(--navy);}
+table.matrix td.status-cell{cursor:pointer;}
+.mini-pill{display:inline-block;width:11px;height:11px;border-radius:50%;}
+.mini-pill.notstarted{background:var(--text-faint);opacity:.4;}
+.mini-pill.inprogress{background:var(--amber);}
+.mini-pill.finalized{background:var(--emerald);}
+.cell-frac{font-size:10.5px;color:var(--text-faint);display:block;margin-top:3px;}
+
+.select-row{display:flex;gap:10px;align-items:center;margin-bottom:18px;flex-wrap:wrap;}
+select{
+  background:var(--navy-elev);color:var(--text);border:1px solid var(--hairline);border-radius:9px;
+  padding:9px 14px;font-size:13.5px;font-family:inherit;
+}
+.note{font-size:12px;color:var(--text-faint);background:var(--navy-elev);border:1px solid var(--hairline);
+  border-radius:9px;padding:10px 14px;margin-bottom:16px;}
+
+.empty-state{text-align:center;padding:60px 20px;color:var(--text-faint);}
+.empty-state .icon{font-size:34px;margin-bottom:12px;opacity:.5;}
+
+.toast{
+  position:fixed;bottom:24px;left:50%;transform:translateX(-50%);
+  background:var(--navy-elev-2);border:1px solid var(--gold-dim);color:var(--cream);
+  padding:11px 20px;border-radius:10px;font-size:13px;z-index:200;box-shadow:var(--shadow);
+  opacity:0;pointer-events:none;transition:opacity .25s, transform .25s;
+}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(-6px);}
+
+.crumb{font-size:12px;color:var(--text-faint);margin-bottom:6px;}
+.crumb button{background:none;border:none;color:var(--gold-dim);font-size:12px;padding:0;}
+.crumb button:hover{color:var(--gold-bright);}
+
+.setup-banner{
+  background:rgba(201,138,39,.12);border:1px solid var(--amber);color:var(--amber);
+  padding:14px 18px;border-radius:10px;font-size:13px;line-height:1.6;margin:16px auto;max-width:640px;
+}
+.setup-banner code{background:rgba(0,0,0,.3);padding:2px 6px;border-radius:4px;}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* =========================================================
+   FIREBASE CONFIG — PASTE YOUR OWN CONFIG HERE
+   1. Go to https://console.firebase.google.com
+   2. Create a free project
+   3. Click the </> "Web app" icon to register a web app
+   4. Copy the firebaseConfig object it gives you and paste it below
+   5. In the left sidebar go to Build > Firestore Database > Create database
+      (choose "Start in test mode" for now)
+   ========================================================= */
+const firebaseConfig = {
+  apiKey: "AIzaSyBkN7ZznxQQMgfLY8MEKArECR-2AdeB9xA",
+  authDomain: "miss-sketch-universe-2026.firebaseapp.com",
+  projectId: "miss-sketch-universe-2026",
+  storageBucket: "miss-sketch-universe-2026.firebasestorage.app",
+  messagingSenderId: "183482570680",
+  appId: "1:183482570680:web:33961fdfc7526112a6214d",
+  measurementId: "G-EKK0DCRW3E"
+};
+
+let db = null;
+let firebaseReady = false;
+try{
+  firebase.initializeApp(firebaseConfig);
+  db = firebase.firestore();
+  firebaseReady = true;
+}catch(e){
+  console.error("Firebase not configured yet:", e);
+}
+
+/* =========================================================
+   DATA
+   ========================================================= */
+const COUNTRIES = ["BRAZIL","CAMBODIA","COLOMBIA","INDIA","INDONESIA","JAMAICA","JAPAN","MYANMAR","PALESTINE","PANAMA","PARAGUAY","PERU","PHILIPPINES","RUSSIA","SERBIA","SINGAPORE","SOUTH AFRICA","SPAIN","THAILAND","VENEZUELA","VIETNAM"];
+
+const JUDGES = ["Judge 1","Judge 2","Judge 3","Judge 4","Judge 5","Judge 6","Judge 7"];
+
+const ROUNDS = [
+  {id:"portraits",        phase:"Preliminary Competition", name:"Beauty Portraits",  photos:1},
+  {id:"national_costume", phase:"Preliminary Competition", name:"National Costumes", photos:2},
+  {id:"ao_dai",           phase:"Preliminary Competition", name:"Ao Dai Challenge",  photos:2},
+  {id:"glamshots",        phase:"Preliminary Competition", name:"Glamshots",         photos:1},
+  {id:"opening_wear",     phase:"Semifinals",               name:"Opening Wear",      photos:2},
+  {id:"swimsuits",        phase:"Semifinals",               name:"Swimsuits",         photos:2},
+  {id:"evening_gowns",    phase:"Semifinals",               name:"Evening Gowns",     photos:2},
+];
+const PHASES = ["Preliminary Competition","Semifinals"];
+
+const IMAGES = {
+portraits:{
+  BRAZIL:["1vnvVLd8m9U1sNIR5sbQDk7Dh7in164Up"],
+  CAMBODIA:["1h7dcRKb47L0qpaIGKBXB4jWsS7lGu2ZM"],
+  COLOMBIA:["1jnakJ6JRLyZEnyLDl9LF2pBYBZBGaccA"],
+  INDIA:["1c0rFiHt57uFXphBAwE9iKv6qe9JRqRuq"],
+  INDONESIA:["1A0Wn0608ugOk9Cni-0kERolZ9zP_6V9P"],
+  JAMAICA:["1ytgOG9VnU6pyW-x3aJCrH-h_DrlKx74i"],
+  JAPAN:["1oo8yjjAsch_Mkamd5UPhhGgIeZFO5Pbb"],
+  MYANMAR:["1Wr4eONbLGog0Aq13Fk1a8b2eo09AUjIj"],
+  PALESTINE:["1Jy5VPbLGCYAHg8GIwYyfONfbK0EitNSg"],
+  PANAMA:["1Iqq0MtopGMhqkht4NbRST-B8pjO31j8K"],
+  PARAGUAY:["1CwRu19fn9ITI30is32S5yRdSs5Ag93GS"],
+  PERU:["10rPxwsfeHNuAIxX63PfGEcJeRXN679vT"],
+  PHILIPPINES:["1wmIJDVcz2h58nfOdflCVna21QG3hCXDs"],
+  RUSSIA:["1yYBC6hXG0KPqZUwnrfHbrUrmQkiuulHG"],
+  SERBIA:["1OiJ5-NVmQkCdJGSCfmg2SD1PE74DndsE"],
+  SINGAPORE:["1mQK7E68x6qT6aX7TgyeD0cZZ0HXDFf4M"],
+  "SOUTH AFRICA":["1tU7CLbUzyyct4SVk9WN9zHB6GGZZndqJ"],
+  SPAIN:["13VMd-R0YIXM88J2MbzFNIXVNY-uMfFTb"],
+  THAILAND:["1BF_zbcTyID_3SXwEXsNPNvR_NzkLfDsj"],
+  VENEZUELA:["1q6aLi1NL9RkoBuYouAh4dCDpWJgOAgv6"],
+  VIETNAM:["1vHcJjOWgQcefhgOTZfJMDUAC7vHlARu1"]
+},
+glamshots:{
+  BRAZIL:["1CIo-uBfoLBNWbI0hzxKrG8SHyPUQrUwQ"],
+  CAMBODIA:["1PYpYmdaSsngCtMAQFEw6PlVKze95e4xy"],
+  COLOMBIA:["1BjhXZEFotnDuRFb-uP3KW6Ztq60FyMIj"],
+  INDIA:["1I6zY94qpu6SJUooImv549v47uyHRuZoy"],
+  INDONESIA:["1eLagd3GKoP_09JAOkfRsZQoMbbmIztcT"],
+  JAMAICA:["1jolwg5DJsar5tzmANNt_IjQbxJwrTeEU"],
+  JAPAN:["1T1_U-65MiKIXhCCB2z3RlWScIrzH4hkp"],
+  MYANMAR:["1a_Y4HputkkPtjKvFu1xuC_fgFFU99z3J"],
+  PALESTINE:["12Dnh7rli8ysFB5iGSlRgZLFPqVwIKavC"],
+  PANAMA:["1qYsqZoeuCHVtaF12Mq6whJjQFQdmYIZs"],
+  PARAGUAY:["1vJUC7oDJxXON0WKbMRpqIGVqnVu1_rsz"],
+  PERU:["1Ovgsh50zduVF0bl6o4vmO2qV6Bn4SJj9"],
+  PHILIPPINES:["1A5KqTgf2-7mLGqeIzHB0IqrcWZRTQW9T"],
+  RUSSIA:["1AGN4l-hRU6BpB21TqLk4U1NtsM4ZpIBi"],
+  SERBIA:["1lbljcMoDDVl9-x8vH1oKG7jKaEcqGZsp"],
+  SINGAPORE:["1oPqx8fokd1tzzN-2kha9_WY-4ZzGgUvV"],
+  "SOUTH AFRICA":["1rNKCH-rSp_-dVj6uHGfl1tKw-sGLnvQK"],
+  SPAIN:["1hDNM2Gd8x2sKM__LK11AlSO7cHXll9tw"],
+  THAILAND:["1xyhxepb_kTmMV52vfRCd0FiQHrwa9AYe"],
+  VENEZUELA:["1y5lB3_0Y0Vx3NUlzwGnkWX27w5AExLmo"],
+  VIETNAM:["1xdtKNHDhwSHIPL58ptrX8xW-Aq1X84-n"]
+},
+national_costume:{
+  BRAZIL:["1nUTNf5pqH4Mon3HWzI-XgaaqUwHuMeFv","1gODjWAVsMBTVtXewJhB5hOmOa-vIqRgT"],
+  CAMBODIA:["1WswKtfwVkhW5EOcYeVfv_WkjsfdzN1Yq","1lf237OeY-PLPQsVsbHi0xXcggDjfc951"],
+  COLOMBIA:["1jKHG6w3rTAV8AEp92xuQ15U2fHaLA193","1CUaG5mxiCGiCBHCApCjmZ0YE5bsuTmC6"],
+  INDIA:["1wc2kn2n1jaeoDWoYM65uQlNgxbAnYKF0","1X6jzEULAPOg_4vbbXV5dOBYS9jgtqX9P"],
+  INDONESIA:["1bFAfRhJ7-9LMzyg8o279jFNWlcItuOxp","1FZN9C2qkRs_DsmGcBbMSJSVmgeSZ5blD"],
+  JAMAICA:["1pc5besJHtwpxy9TOMU9_bjdiuUO_xBU0","1BHt3bqI4JZ7xwO7Q1lOQcptnQ1eWqQAA"],
+  JAPAN:["1_1fekDPw_G7Zrtsq91fOycV2BJhjbI4R","1O-8WTqfKWv2e-N_QyhJ1_EsAF8A5iQ1X"],
+  MYANMAR:["1FD8aU9NDS5DF7e1nkJVwHmZ10LPbRGh_","1SyB8Cg-KXp4JRFrQRMWdd73myddPprAl"],
+  PALESTINE:["1xu6XrHLO60CjdhSTbGbUYnWxBXYjtHu0","1m_ThHrXmwR9gxwO5vwl55tawVt_DAY5W"],
+  PANAMA:["14qIJFk8DoOlwQOOEP0RKSWU8nOd8A-8K","1WeaB7we5cnwBK94v1DHQfDbNiJFQGQeR"],
+  PARAGUAY:["1ub7I0fqF6YyPSnPHfweTTBzGafON57xQ","1uPXvMjoTLMr1P5aNAmdxyk6gIWf6YaPz"],
+  PERU:["1w9nPgXy6NcxlhZq8LploX6LVC-CSSYre","1c_3GjCqIfEuVeJA2nxC_ADu9TYMpoMdE"],
+  PHILIPPINES:["1KrC3eRgIIshHLM2NHeiXMZkOz8x34qFa","1mfvw6XhB__hmfSBUsEEBJrRvtnXX_IPw"],
+  RUSSIA:["1VtfE1zMP8N0xHVVeoblCgcRvzYZng2wT","1p4Ri7QgXZ2C11rIV3-2lhX_BSTE6WHCX"],
+  SERBIA:["1FwFo5HlkKMZBcfV_rE8IHdyz2vg9bohM","1ukiZloo_kcacSrPMZQcUQRVnXxiUoJY0"],
+  SINGAPORE:["1t0418-cQs8XJX7ezXo7kWVJ8v_AKoxF2","1Nj9iQxEFyQcjnvkGI9m2RiOpGCyjb_VG"],
+  "SOUTH AFRICA":["1GjFprkJd2Xli10ZtjZpeYCp8UOeVEaUz","1VdqArpI_AKa56SASXy4kQYVdAYjycf9-"],
+  SPAIN:["1IEWYys3yiAugxgaNpJ-swgJp2IB3NN_8","1JtlraOk8JCZSw9K0BsjS3fN-4HFy5sZO"],
+  THAILAND:["1SSwbqlRygXTAfmlXXW_Z21iN2_12cwgj","1oH63UhLI4JUHb1xEIXdG-FmchOFxoLqV"],
+  VENEZUELA:["1MI7Opp98XIJ7PaKBezAk-iemtQ7I7fR6","1G_E9MqQ6gZWva2axE2GYC7uSTMXMmeUa"],
+  VIETNAM:["1hSZWB8d00IHepvthtduRToNecM3Sf22z","1qpvfJxTw2EgUChPFFqY2LiYeAAz8smAF"]
+},
+ao_dai:{
+  BRAZIL:["1jJ3ulQJLl_6WC_YhdaKMyYdh7FEfLGSN","11e8AUdv92oJTYkv1CywK-jKCJyXUecnX"],
+  CAMBODIA:["1zVOLimKMKreexbSr1DQYaddhsZGkPcg8","1UGCCRB1rqbqDR-sXdJCQH4bEJY3_gi9c"],
+  COLOMBIA:["1LyF84a9vfG67qjaUTX7p1xHB3kneHGeD","1IRLDwfmMb6V0C6jiK6MRzH1_VapjVVQC"],
+  INDIA:["1baAZIcUAI_MA1AnlapBuEuJU3CLos60K","1hTowOD2XgUMGdKDTLf0YFvdSNO9YU5C1"],
+  INDONESIA:["1JRsXY0DP5HSeOWF4w7f_So2pKstqHhPm","189zQgqnU6v1JwcnQufw3moIRQ2E2gxUp"],
+  JAMAICA:["1j0wD2TOCgMubztcul0Yh9jh5zjQj31kL","1c6IOeYnUyeAacaKDzuGXxInYBUv--JYo"],
+  JAPAN:["1zgzm503AjKG-21ek7uNEHX3Jbia8xjRf","1Ev2KVBM9Gt45GciKmeF9dFZVgVjReRxZ"],
+  MYANMAR:["1MqCqNj3M93jXF962rddb7FcYQu9EYM7j","1oxX1a5YM7Q_DIKbsrN5yeuGlZj9NSk2f"],
+  PALESTINE:["15jWYs0eysM-lIh7ZbHH0bkEYUFYeWpUH","1JaYHsTEnJ7FYg6f4ysSg28y85Juo8eKk"],
+  PANAMA:["172tGvRLfCrk0zrf3MYDHzXLXpdAbMIHn","1G3bAMpXklFRDpsxAyp52DkOxgjQOGjBE"],
+  PARAGUAY:["1fuEbsbPug7T-JORr-haftxbQ-tGVEsuW","1UU3nh5qn9bntHtYB0Rarlm-1vmalTlO0"],
+  PERU:["18LkWyxzg45kVGtI5_WAjZaV15-8jdnYn","152ob6A7dmE0eoWig_Zqs6t7U01u8bErK"],
+  PHILIPPINES:["1MiVo7NbPWfMsnl4O0vbE0xEuZNQJuqfL","1zOA7QgMQUKxabt6ZW0AUX6tWsDZozI42"],
+  RUSSIA:["1GRk7Q40wF_MSlcXjUuAayeGI4I13HS8g","1u2b0fPq1zFdqDlwyV8bWDbUmOxWJnwfg"],
+  SERBIA:["1zNulnJpkxnU61QcdTqQBmOfpA3RWFNsp","13wzhd9_yvKB41h5fISNT5TdwsWcv3bTC"],
+  SINGAPORE:["1fQuuc-M405SZm6TKGni_MVZW8pTrVEfL","1SoqCk6jly5hcIgX4GlBeg3ngcOeWEMZp"],
+  "SOUTH AFRICA":["1Y3AgCQ8AzMLFSOLV3R51lyTnBuVz9xV2","1rvUySebOf6LfnJzOodOz4DV5tr1QK18C"],
+  SPAIN:["1bDZuOmpsu5ZQcE1mF5YOBxpfFFYioS4Y","1wFDdKKizRFNPuQlGO7zHbwJBg-v9Uuol"],
+  THAILAND:["1OixeQOc94F0rjQ7beNfqwPRhrIPp2bH-","1BU5NBvgD1QViPDhZSzogvZJAfUl3fsjS"],
+  VENEZUELA:["1gkspUkxZYlUUVsIlFD4oyHcciZExUk3I","1A4o7kW979obYosdtgsqjnr0-wbtodpeA"],
+  VIETNAM:["1AdyD_QqKyj7Gdt3m9f_p68s3g183-94V","1RfGSEABQ7E9XDE8JB1UD8Mguts7RIUjw"]
+},
+opening_wear:{
+  BRAZIL:["1k85fmJaxJ-SJFMTrw-SW44YCcpODOQgX","144n4VrZ3GHQSZKkgGkYWw7sDv5f5dQN6"],
+  CAMBODIA:["1raZUkqm6Wz9LlMcm4ZOtFSx7TjCTRtq4","1DSc5aLYnW9jICc6so2g41toOJjhTdMd4"],
+  COLOMBIA:["1P6JAgvpAr7lbVY1WcjMLLdCUJuWBGmgg","12VnEW_pL738FwZmxiT7aAcDPZi5PPGrU"],
+  INDIA:["1J4RTyjEHdeCvTQ_hw3dUzy_axic2Sdc-","1ONVa4FJpqQ0ax5rk0wfc2VkuoLnaXxfV"],
+  INDONESIA:["19dNcdK_Y98eQv9tV912wMxwvLdbzzSk6","1D6-tBKPtag0jMGZOZ8SiF8eostV3WAVf"],
+  JAMAICA:["1J8vQ7V7FQlZMLRU_RPmm0vQG0-wszG3R","1X7H1iLM8obXO_u53utaWl9oraakOgmcb"],
+  JAPAN:["1GBHcLSaoyahaJqe21QnRgql6Ojkr_jky","1X6qylVeeMZkFtey6v7dk92RcAPxvyiRI"],
+  MYANMAR:["1afCi-jWwo8iP7actTQhQTB6ohbSF2xbc","1_QyDQDcYLqyhoZ1ZmJOgaUALb7Hoa11K"],
+  PALESTINE:["1EWDT_ipODGvclSMD2Q9ZaR6jTy4fXa10","1vy_TXBLhe-qtGYuh8zpQdnbE_hLZ0gBl"],
+  PANAMA:["1M_GYTnZb-3GoTSVwTeQh97Rsklv0k3mM","1GrwVDM6k0kZLETLqDoQZC1oe5LfpoV1N"],
+  PARAGUAY:["1adAl8TFByjriA4mS4u7iGGDVztB0RFkT","1nxuvgAuE4abvHvEuHaZa1i705m8F12Fb"],
+  PERU:["1ho0sFESfBA484R6MG9azGEQ_5t0dgNdM","1MTqCmncuECM9qC4GxXLk0zUtkhcwdSOL"],
+  PHILIPPINES:["1DSmr4Yvvq9Xncnl3yABLAhSINMo5ZO-o","1L5mrFwOE4vRYr4FLvlsGoiu31TLZDvhI"],
+  RUSSIA:["1XJ7rCvp0iRC4Mw3UmWImYguKm3ZS2WRy","1-aNkvdHNznZXmNiDnahWT7ji0du2F_lT"],
+  SERBIA:["17ZX3qw_RlA3Rq9Mg_05RJWJ77DIiiz62","1dnfY-srXtwV7P4jKox0zgp1qFILAOFcP"],
+  SINGAPORE:["1XQQmXJmuZpYlsvYApcgyg-kTel0QIGvI","1Q1EePHvrMDymL7jfMhRdIwa7gTvjmAmt"],
+  "SOUTH AFRICA":["1wzxaeolJwUGeBlxgknH3ciuv5YJ9XV2J","1QmIdIH8VeEAenug6fvdvVW3WROaIprhM"],
+  SPAIN:["1avX3VfuT4gxfQu40dJ3tJLEPyyBc_FNv","1iLtzDOZDCDPaY1hnCz9pAogpbbibhF0e"],
+  THAILAND:["1ghde-lmhvWkz0vMQYuadk2FkQPxXdOws","1mHmRmFEic1lepu2vj86LvYV6d-ysWhjA"],
+  VENEZUELA:["1SVe0FMbE5vlP8iwSenBDc2geosKrnGsE","1nxvTKF4bRjJsylcpjy1fNc0ndEA_DvMR"],
+  VIETNAM:["1qDw-z2FdiFlnZDf4ghWjHE__pywp3sY3","1UDXanSN6loJjcIGnEd6F6GgCOaOU4ku1"]
+},
+swimsuits:{
+  BRAZIL:["1JP-dczbeG4xmclOImzAzYasN9LpAhNRy","1TE6SwkyFKGJTGW_oFrMmqSOm15w_mvVF"],
+  CAMBODIA:["1rwj2VZOyyN8Y4hUJaYzwmMsy0Mf3MHZ6","15LzKg0QphqXH4RLiZ_9BkGMNaJ2oXW_6"],
+  COLOMBIA:["1LBeEbiPrqySv7b5w1ETbFs5lfXMZn3Pn","1k7KXA2cV3vdKwn9UPXGXa778d-iuz6Ga"],
+  INDIA:["1ZRiyix7MOaDFF7ac7XpmNPdXlqc930Eh","1-Pnj2DohAVm1FxJmyv16V2wn2dayHY9V"],
+  INDONESIA:[],
+  JAMAICA:["1N3ryGkOtdWwq2VpFLe2Wp_40DM9kJmV8","1BYiLdqDeBlYVc9vaEucPdLST01tDzqY_"],
+  JAPAN:["1bikZEkX2KmFL4lxupNYiL2UWs1iU9ukr","1NGXUlNbz5OkUs6mFFLIpZ023sy3fV4Bw"],
+  MYANMAR:["1QGA5WEaBos2ANUXlZC9N5ro0cgLrvD8Y","1k8Mdt4mcfItOuWyo7y8aegH8d3S0r5s8"],
+  PALESTINE:["1lulJYV_TJCcsGNGaB0KMMbyKvD9NoUZH","17hah8dMkGOLBynpLTJkWpl8oIwq-Enkg"],
+  PANAMA:["1UU1QTITB4sRr8DoREnF_8xscKnaaRjUW","13HxB9sYQgsbENatOyUG3TqQfIUO2EmqW"],
+  PARAGUAY:["1zBdzoJUKNOZvBv762sub3BaVz2IadKj0","1JzA5KP_TDv75unx8fIJBkJjyyKVBCmM3"],
+  PERU:["1CM93NPS3k-SGfL9z_LHYRuwvDs9eCv2O","10Nq9NGfO38UflaS2hlVvRGwkC9LRXi07"],
+  PHILIPPINES:["1GYGR6-XvwHLDMUiKq5vmV8ORfH2HaYk-","1wOrS03lYaCKk2vi62ziQZ_PuZf3J7Kl-"],
+  RUSSIA:["1pPkkSL4VADuewYJQRCrJBB9plZegECMx","1tjYXwr9y_FLN0RTxfqa1fQz-H9l1kKqv"],
+  SERBIA:["1EbPOFQIUM6QHUO_6ZXDjF3kbd0l5Y3bh","1o5UmKtIF18b50Zv6FC8DnANc_a2QNt2O"],
+  SINGAPORE:["1UOjQWwxxI7smbV31cUz0fv3-na4o9kvR","1bmUupto9KNK-xhftNfo3WjmM3FifdGsn"],
+  "SOUTH AFRICA":["1HKgVuexQj7WdUilGF9hYuip8-5DRreUw","1nKzhVBt8auTUY__Wtm38YmVuAaDgvBBY"],
+  SPAIN:["183o7ERXjprOpZ_BEbyEaKxkR6wiTipXs","1JBVebrCGFf-70gW6pzP7WvGzZGlkxNja"],
+  THAILAND:["1W16pTl3adLOQal43M9fh3eGdbyxsc3Dc","1cOt0x09jQhOUFppIX53dabFdZEo8gm9U"],
+  VENEZUELA:["1Z-IZM5JUMZNTX9fbCtrtZ_RRF9R8NFld","1ocXVs77OXtSfjpKB3iqeKJ9DqrFnUCyr"],
+  VIETNAM:["1C2Fe3gP49BACA-l4smeem3jJzRXLhBVI","1k1sz_ZwVS5Wh-T3DOQa_Xltn4kqAb5AJ"]
+},
+evening_gowns:{
+  BRAZIL:["1JLlwyDr1X0Co0w6thCrPaHnkPIytViU4","16ukuiwStkB7rXDB7NTWvP3Qu4_WmEcKU"],
+  CAMBODIA:["1f0fSim_YggP2ALm_hmIepNzytuPKdqMQ","1iIqJPXFNajzSeWIJ20liq1Ma4DBn2j0F"],
+  COLOMBIA:["19HsauQy8s6yUgvoQzZkmRW_i9Smd-LCa","1GadQFOOIsr1Cx9QmfTZ0Q4PMFRuY61zg"],
+  INDIA:["1u4cDCwk7AbxfdfCJiz83MG8cw2ypOuY3","132QGZgHrKWVL_IDi1oy1ZTlX9AwFcU14"],
+  INDONESIA:["1itSnySpitbOYt2wTd2uNhpmJaOZGQwAh","1iOg-VS3yiCG-H_Ulvt_KFLsqXme-Jn7_"],
+  JAMAICA:["19y-OrlnBXcSEda1kZXhXzqYfPXfwIr_l","1FZ6XKIbJ_2sLoePhes51baf41vwxWZVk"],
+  JAPAN:["18zjPIuDl9VdyUya81DYW1HknF68gDuIx","1C45P8eHekJtQlpA8Xof1kxoVzbF_Rsqo"],
+  MYANMAR:["1ldL1rT4JMqwm4_9fZt3Ae60OZQZCSEPk","1Std84y8gOr-QtQRADUkLgh2keSpVJ2JI"],
+  PALESTINE:["1OriDOjvfmly8eNW08ZLkp-xTdLrdRXeG","1a-9Y6H8eGuJ4k8xSFv-7ZvJ1eA2lh_54"],
+  PANAMA:["1JZHfAoHprHg52diLgMoOLSG9_9UZDOPY","1Npy-mUXKkZL40bHacKWcgRkmstkKEB5E"],
+  PARAGUAY:["1fklTFOX-TuJ_LUIpvpTCj69n_DpO7fDe","1yX23z3ehOgVe7aBGGRCpl4IyTQvLXO4Z"],
+  PERU:["1Vyy9vxI-XJezBsek5oZCOjJWQ2P-YmuC","1uKZv3BEVsZh4ycES5DqMQ08DzyiKERwj"],
+  PHILIPPINES:["1Q-712oRvoOggRoF0PC0xtzQAmehXjTih","1cpybb_zK-0SQsA6gwzUoUprVX49u1uE3"],
+  RUSSIA:["1I-nsGeP8OUeyPYXbSqtuuEdoyYm9AFBp","1mQ5LL4u61DV_k54up-8NrX-Tb-I-gN5t"],
+  SERBIA:["18n7g3iFq-l_3LjcH_V5smPBUBb1FNpcZ","17EUEjTvn_IemzFgich9JL2IR2ngKUZf6"],
+  SINGAPORE:["1SX1v6s-J2wyP7PezYvpJ1yJ3uqijH2q1","1GhV0rr3GpncNzoYNXOqUpySw5991FXWb"],
+  "SOUTH AFRICA":["1fiIahsBvo5kP8X2qAyFlV19Yj9NNQeX2","1a4c5k3Z5oZz6a2CuGk_Ehne06kbSQYDW"],
+  SPAIN:["1Hc_36_edZFZfiZxBMD96QoWSfi8f4Uw4","1f51KaPSOguKDTYuseImUibN9x9J52Kpm"],
+  THAILAND:["1wNd-cmlK2s4jCX3VpgoVVQaMnncQQnB8","16ve_xHrBLHiLpM_PEb_xUbrnt_0R4X61"],
+  VENEZUELA:["1ohTeXvd2A8-8OzAXswTk_jhZBBp-IRe-","1YJPEqIQ2i0Y7LduYtlzSKK7uXEdYy3LY"],
+  VIETNAM:["1-7i048X6_c_ZsObLLjNo_K3B0VK4Vhc_","1KkjWRhLhQIzK03I597GOY3jWPkGY5eWD"]
+}
+};
+
+function roundById(id){ return ROUNDS.find(r=>r.id===id); }
+function imgUrl(id,size){ return `https://drive.google.com/thumbnail?id=${id}&sz=w${size||1000}`; }
+function imgUrlFallback(id,size){ return `https://lh3.googleusercontent.com/d/${id}=w${size||1000}`; }
+
+/* =========================================================
+   STORAGE HELPERS — now backed by Firebase Firestore instead of
+   Claude's window.storage, so this works on any standalone host.
+   ========================================================= */
+function docId(roundId, judge){ return `${roundId}__${judge}`; }
+
+async function loadEntry(roundId, judge){
+  if(!firebaseReady) return { scores:{}, finalized:false, updatedAt:null };
+  try{
+    const doc = await db.collection("entries").doc(docId(roundId,judge)).get();
+    if(doc.exists) return doc.data();
+  }catch(e){ console.error(e); }
+  return { scores:{}, finalized:false, updatedAt:null };
+}
+async function saveEntry(roundId, judge, entry){
+  entry.updatedAt = new Date().toISOString();
+  if(!firebaseReady){ toast("Firebase isn't configured yet — this won't be saved."); return; }
+  await db.collection("entries").doc(docId(roundId,judge)).set(entry);
+}
+async function loadAllEntries(){
+  const out = {};
+  if(!firebaseReady) return out;
+  try{
+    const snap = await db.collection("entries").get();
+    snap.forEach(doc=>{
+      const [roundId, judge] = doc.id.split("__");
+      if(!out[roundId]) out[roundId] = {};
+      out[roundId][judge] = doc.data();
+    });
+  }catch(e){ console.error(e); }
+  return out;
+}
+
+/* =========================================================
+   APP STATE
+   ========================================================= */
+const state = {
+  view:"landing",
+  judge:null,
+  roundId:null,
+  countryIdx:0,
+  entry:null,
+  draftScore:8.5,
+  loading:false,
+  adminTab:"overview",
+  adminAllEntries:null,
+  adminRoundSel:ROUNDS[0].id,
+  adminDrill:null,
+  confirmFinalize:false,
+};
+
+function toast(msg){
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(window.__toastTimer);
+  window.__toastTimer = setTimeout(()=>t.classList.remove("show"), 2200);
+}
+
+/* =========================================================
+   RENDER ROOT
+   ========================================================= */
+function render(){
+  const app = document.getElementById("app");
+  app.innerHTML = "";
+  app.appendChild(Topbar());
+
+  if(!firebaseReady){
+    const banner = document.createElement("div");
+    banner.className = "setup-banner";
+    banner.style.textAlign = "center";
+    banner.innerHTML = `⚠️ Firebase isn't configured yet. Open <code>index.html</code>, find <code>firebaseConfig</code> near the top of the script, and paste in your own Firebase project's config so scores can save.`;
+    app.appendChild(banner);
+  }
+
+  const main = document.createElement("main");
+  const container = document.createElement("div");
+  container.className = "container";
+  main.appendChild(container);
+
+  if(state.view==="landing") container.appendChild(Landing());
+  else if(state.view==="judgeName") container.appendChild(JudgeName());
+  else if(state.view==="judgeRounds") container.appendChild(JudgeRounds());
+  else if(state.view==="judgeRating") container.appendChild(JudgeRating());
+  else if(state.view==="adminOverview") container.appendChild(AdminShell());
+  app.appendChild(main);
+
+  if(state.confirmFinalize) app.appendChild(FinalizeModal());
+}
+
+function Topbar(){
+  const bar = document.createElement("div");
+  bar.className = "topbar";
+  const brand = document.createElement("div");
+  brand.className = "brand";
+  brand.innerHTML = `<span class="crown">&#9813;</span><div class="brand-text"><span class="title">Miss Sketch Universe</span><span class="sub">Judging Portal</span></div>`;
+  bar.appendChild(brand);
+
+  const right = document.createElement("div");
+  right.className = "topbar-right";
+  if(state.judge){
+    const chip = document.createElement("span");
+    chip.className = "chip";
+    chip.textContent = state.judge;
+    right.appendChild(chip);
+  }
+  if(state.view!=="landing"){
+    const homeBtn = document.createElement("button");
+    homeBtn.className = "link-btn";
+    homeBtn.textContent = "Home";
+    homeBtn.onclick = ()=>{ state.view="landing"; state.judge=null; state.roundId=null; render(); };
+    right.appendChild(homeBtn);
+  }
+  bar.appendChild(right);
+  return bar;
+}
+
+function Landing(){
+  const wrap = document.createElement("div");
+  wrap.innerHTML = `
+    <div class="hero">
+      <div class="eyebrow">Vietnam &middot; 2026</div>
+      <h1>Miss Sketch <em>Universe</em></h1>
+      <p>Official scoring portal for the Preliminary Competition and Semifinals. Choose your role to begin.</p>
+      <div class="hero-rule"></div>
+    </div>
+    <div class="role-grid">
+      <div class="role-card" id="judgeCard">
+        <div class="num">01 — Panel</div>
+        <h2>I'm a Judge</h2>
+        <p>Score each delegate one at a time, round by round, from wherever you are. Your scores save automatically and finalize when you're ready.</p>
+        <button class="btn" id="goJudge">Enter as Judge &nbsp;&rarr;</button>
+      </div>
+      <div class="role-card" id="adminCard">
+        <div class="num">02 — Backstage</div>
+        <h2>Host / Admin</h2>
+        <p>Track every judge's progress live, review round-by-round rankings, and view the combined standings as scores come in.</p>
+        <button class="btn secondary" id="goAdmin">Open Dashboard &nbsp;&rarr;</button>
+      </div>
+    </div>
+  `;
+  wrap.querySelector("#goJudge").onclick = ()=>{ state.view="judgeName"; render(); };
+  wrap.querySelector("#goAdmin").onclick = async ()=>{
+    state.view="adminOverview"; state.adminTab="overview"; render();
+    await refreshAdminData();
+  };
+  return wrap;
+}
+
+function JudgeName(){
+  const wrap = document.createElement("div");
+  wrap.innerHTML = `
+    <div class="hero" style="margin-bottom:0;">
+      <div class="eyebrow">Step 1 of 2</div>
+      <h1 style="font-size:38px;">Who's Judging?</h1>
+      <p>Select your name to load your scoring panel.</p>
+    </div>
+    <div class="judge-grid" id="judgeGrid"></div>
+  `;
+  const grid = wrap.querySelector("#judgeGrid");
+  JUDGES.forEach(j=>{
+    const b = document.createElement("button");
+    b.className = "judge-pick" + (state.judge===j ? " active":"");
+    b.textContent = j;
+    b.onclick = ()=>{ state.judge=j; state.view="judgeRounds"; render(); };
+    grid.appendChild(b);
+  });
+  return wrap;
+}
+
+function JudgeRounds(){
+  const wrap = document.createElement("div");
+  wrap.innerHTML = `<div class="crumb"><button id="backName">&larr; Change judge</button></div>
+  <div class="hero" style="margin-bottom:6px;">
+    <div class="eyebrow">Welcome, ${state.judge}</div>
+    <h1 style="font-size:36px;">Select a Round</h1>
+    <p>Rate the entries for any round below. You can revisit a round anytime before you finalize it.</p>
+  </div>`;
+  wrap.querySelector("#backName").onclick = ()=>{ state.view="judgeName"; render(); };
+
+  const holder = document.createElement("div");
+  holder.id = "roundsHolder";
+  wrap.appendChild(holder);
+  renderJudgeRoundList(holder);
+  return wrap;
+}
+
+async function renderJudgeRoundList(holder){
+  holder.innerHTML = `<div class="empty-state"><div class="icon">&#9733;</div>Loading your rounds&hellip;</div>`;
+  const statuses = {};
+  for(const r of ROUNDS){
+    statuses[r.id] = await loadEntry(r.id, state.judge);
+  }
+  holder.innerHTML = "";
+  PHASES.forEach(phase=>{
+    const sec = document.createElement("div");
+    const head = document.createElement("div");
+    head.className = "section-head";
+    head.innerHTML = `<h3>${phase}</h3>`;
+    sec.appendChild(head);
+
+    const list = document.createElement("div");
+    list.className = "round-list";
+    ROUNDS.filter(r=>r.phase===phase).forEach(r=>{
+      const entry = statuses[r.id];
+      const scoredCount = Object.keys(entry.scores||{}).length;
+      let statusClass="notstarted", statusLabel="Not started";
+      if(entry.finalized){ statusClass="finalized"; statusLabel="Finalized"; }
+      else if(scoredCount>0){ statusClass="inprogress"; statusLabel=`In progress · ${scoredCount}/${COUNTRIES.length}`; }
+
+      const row = document.createElement("div");
+      row.className = "round-row";
+      row.innerHTML = `
+        <div class="rname">
+          <span class="name">${r.name}</span>
+          <span class="meta">${r.photos===1?"1 photo":"2 photos"} per delegate &middot; ${COUNTRIES.length} countries</span>
+        </div>
+        <div class="round-row-right">
+          <span class="status-pill ${statusClass}">${statusLabel}</span>
+          <button class="btn ${entry.finalized?'secondary':''}">${entry.finalized? "View Results" : (scoredCount>0? "Continue" : "Start")}</button>
+        </div>`;
+      row.querySelector("button").onclick = ()=>openRound(r.id);
+      list.appendChild(row);
+    });
+    sec.appendChild(list);
+    holder.appendChild(sec);
+  });
+}
+
+async function openRound(roundId){
+  state.roundId = roundId;
+  state.entry = await loadEntry(roundId, state.judge);
+  const firstUnscored = COUNTRIES.findIndex(c=> state.entry.scores[c]===undefined);
+  state.countryIdx = firstUnscored===-1 ? 0 : firstUnscored;
+  const cur = COUNTRIES[state.countryIdx];
+  state.draftScore = state.entry.scores[cur] !== undefined ? state.entry.scores[cur] : 8.5;
+  state.view = "judgeRating";
+  render();
+}
+
+function JudgeRating(){
+  const wrap = document.createElement("div");
+  const round = roundById(state.roundId);
+  const country = COUNTRIES[state.countryIdx];
+  const scoredCount = Object.keys(state.entry.scores||{}).length;
+  const pct = Math.round((scoredCount/COUNTRIES.length)*100);
+  const finalized = state.entry.finalized;
+
+  wrap.innerHTML = `<div class="crumb"><button id="backRounds">&larr; ${round.phase} &middot; Rounds</button></div>`;
+
+  if(finalized){
+    const banner = document.createElement("div");
+    banner.className = "final-banner";
+    banner.innerHTML = `&#10003;&nbsp; You finalized <strong>${round.name}</strong> for ${state.judge}. These scores are locked.`;
+    wrap.appendChild(banner);
+    wrap.appendChild(ResultsTable(state.entry.scores));
+    const btnRow = document.createElement("div");
+    btnRow.style.marginTop = "22px";
+    btnRow.innerHTML = `<button class="btn secondary">Back to Rounds</button>`;
+    btnRow.querySelector("button").onclick = ()=>{ state.view="judgeRounds"; render(); };
+    wrap.appendChild(btnRow);
+    wrap.querySelector("#backRounds").onclick = ()=>{ state.view="judgeRounds"; render(); };
+    return wrap;
+  }
+
+  const top = document.createElement("div");
+  top.className = "rating-top";
+  top.innerHTML = `
+    <div class="progress-wrap">
+      <div class="progress-label"><span>${round.name}</span><span>${scoredCount} / ${COUNTRIES.length} scored</span></div>
+      <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
+    </div>
+    <button class="btn ${scoredCount===COUNTRIES.length? '':'ghost'}" id="finalizeBtn" ${scoredCount<COUNTRIES.length?'disabled':''}>
+      Finalize Round
+    </button>
+  `;
+  wrap.appendChild(top);
+  top.querySelector("#finalizeBtn").onclick = ()=>{ state.confirmFinalize=true; render(); };
+
+  const layout = document.createElement("div");
+  layout.className = "rating-layout";
+
+  const stageWrap = document.createElement("div");
+  const stage = document.createElement("div");
+  stage.className = "stage";
+
+  const ids = (IMAGES[state.roundId] && IMAGES[state.roundId][country]) || [];
+  let photosHtml = "";
+  if(ids.length===0){
+    photosHtml = `<div class="photo-row"><div class="photo-card"><div class="photo-missing"><span class="icon">&#128247;</span><span class="txt">Photo not yet uploaded for ${country}</span></div></div></div>`;
+  } else {
+    photosHtml = `<div class="photo-row">` + ids.map((id,i)=>`
+      <div class="photo-card">
+        ${ids.length>1?`<span class="sash">Look ${i+1}</span>`:""}
+        <img src="${imgUrl(id,1000)}" alt="${country}" loading="lazy" onerror="this.onerror=null;this.src='${imgUrlFallback(id,1000)}';">
+      </div>`).join("") + `</div>`;
+  }
+
+  stage.innerHTML = `
+    <div class="country-eyebrow">Delegate</div>
+    <h2>${country}</h2>
+    ${photosHtml}
+    <div class="score-panel">
+      <div class="score-input-row">
+        <button class="stepper-btn" id="minus">&minus;</button>
+        <div class="score-display" id="scoreDisplay">${state.draftScore.toFixed(1)}<span class="range">out of 10.0</span></div>
+        <button class="stepper-btn" id="plus">&#43;</button>
+      </div>
+      <div class="score-hint">Scores range from 7.0 to 10.0, in increments of 0.1</div>
+      <div class="rating-actions">
+        <button class="btn ghost" id="prevBtn" ${state.countryIdx===0?'disabled':''}>&larr; Previous</button>
+        <button class="btn big" id="saveNextBtn">${state.entry.scores[country]!==undefined?"Update & Next":"Save & Next"} &rarr;</button>
+      </div>
+    </div>
+  `;
+  stageWrap.appendChild(stage);
+
+  const nav = document.createElement("div");
+  nav.className = "nav-strip";
+  COUNTRIES.forEach((c,i)=>{
+    const chip = document.createElement("div");
+    let cls = "nav-chip";
+    if(state.entry.scores[c]!==undefined) cls += " scored";
+    if(i===state.countryIdx) cls += " current";
+    chip.className = cls;
+    chip.textContent = c.slice(0,2);
+    chip.title = c;
+    chip.onclick = ()=>{
+      state.countryIdx = i;
+      state.draftScore = state.entry.scores[c]!==undefined? state.entry.scores[c] : 8.5;
+      render();
+    };
+    nav.appendChild(chip);
+  });
+  stageWrap.appendChild(nav);
+  layout.appendChild(stageWrap);
+  layout.appendChild(SidebarLeaderboard());
+  wrap.appendChild(layout);
+  wrap.querySelector("#backRounds").onclick = ()=>{ state.view="judgeRounds"; render(); };
+
+  const disp = wrap.querySelector("#scoreDisplay");
+  function setScore(v){
+    v = Math.max(7, Math.min(10, Math.round(v*10)/10));
+    state.draftScore = v;
+    disp.childNodes[0].nodeValue = v.toFixed(1);
+  }
+  wrap.querySelector("#minus").onclick = ()=> setScore(state.draftScore-0.1);
+  wrap.querySelector("#plus").onclick = ()=> setScore(state.draftScore+0.1);
+
+  wrap.querySelector("#prevBtn").onclick = ()=>{
+    if(state.countryIdx>0){
+      state.countryIdx--;
+      const c = COUNTRIES[state.countryIdx];
+      state.draftScore = state.entry.scores[c]!==undefined? state.entry.scores[c] : 8.5;
+      render();
+    }
+  };
+  wrap.querySelector("#saveNextBtn").onclick = async ()=>{
+    state.entry.scores[country] = Math.round(state.draftScore*10)/10;
+    await saveEntry(state.roundId, state.judge, state.entry);
+    toast(`Saved ${country} — ${state.draftScore.toFixed(1)}`);
+    if(state.countryIdx < COUNTRIES.length-1){
+      state.countryIdx++;
+      const c = COUNTRIES[state.countryIdx];
+      state.draftScore = state.entry.scores[c]!==undefined? state.entry.scores[c] : 8.5;
+    }
+    render();
+  };
+
+  return wrap;
+}
+
+function SidebarLeaderboard(){
+  const panel = document.createElement("div");
+  panel.className = "side-panel";
+  const entries = Object.entries(state.entry.scores||{}).sort((a,b)=>b[1]-a[1]);
+  panel.innerHTML = `<h4>Your Leaderboard</h4><div class="side-sub">Live ranking of the delegates you've scored so far</div>`;
+  const list = document.createElement("div");
+  if(entries.length===0){
+    list.innerHTML = `<div class="lb-empty">No scores entered yet.</div>`;
+  } else {
+    entries.forEach(([c,s],i)=>{
+      const row = document.createElement("div");
+      row.className = "lb-row";
+      row.innerHTML = `<span class="lb-rank">${i+1}</span><span class="lb-country">${c}</span><span class="lb-score">${s.toFixed(1)}</span>`;
+      list.appendChild(row);
+    });
+  }
+  panel.appendChild(list);
+  return panel;
+}
+
+function ResultsTable(scores){
+  const wrap = document.createElement("div");
+  const entries = Object.entries(scores||{}).sort((a,b)=>b[1]-a[1]);
+  const table = document.createElement("table");
+  table.className = "results-table";
+  table.innerHTML = `<thead><tr><th>Rank</th><th>Country</th><th>Score</th></tr></thead>`;
+  const tbody = document.createElement("tbody");
+  entries.forEach(([c,s],i)=>{
+    const tr = document.createElement("tr");
+    const rc = i===0?"gold":i===1?"silver":i===2?"bronze":"";
+    tr.innerHTML = `<td><span class="rank-badge ${rc}">${i+1}</span></td><td>${c}</td><td class="score-cell">${s.toFixed(1)}</td>`;
+    tbody.appendChild(tr);
+  });
+  table.appendChild(tbody);
+  wrap.appendChild(table);
+  return wrap;
+}
+
+function FinalizeModal(){
+  const overlay = document.createElement("div");
+  overlay.className = "modal-overlay";
+  const round = roundById(state.roundId);
+  overlay.innerHTML = `
+    <div class="modal">
+      <h3>Finalize ${round.name}?</h3>
+      <p>You're about to lock in your scores for <strong>${state.judge}</strong> in this round. Once finalized, you won't be able to edit them. You'll still be able to view your final ranking.</p>
+      <div class="modal-actions">
+        <button class="btn ghost" id="cancelFinal">Cancel</button>
+        <button class="btn danger" id="confirmFinal">Yes, Finalize</button>
+      </div>
+    </div>`;
+  overlay.querySelector("#cancelFinal").onclick = ()=>{ state.confirmFinalize=false; render(); };
+  overlay.querySelector("#confirmFinal").onclick = async ()=>{
+    state.entry.finalized = true;
+    await saveEntry(state.roundId, state.judge, state.entry);
+    state.confirmFinalize = false;
+    toast(`${round.name} finalized`);
+    render();
+  };
+  return overlay;
+}
+
+async function refreshAdminData(){
+  state.loading = true;
+  state.adminAllEntries = await loadAllEntries();
+  state.loading = false;
+  render();
+}
+
+function AdminShell(){
+  const wrap = document.createElement("div");
+  wrap.innerHTML = `
+    <div class="hero" style="margin-bottom:0;text-align:left;">
+      <div class="eyebrow">Backstage</div>
+      <h1 style="font-size:34px;">Host Dashboard</h1>
+      <p style="margin:0;">Live view of every judge's progress across all rounds.</p>
+    </div>
+  `;
+  const tabs = document.createElement("div");
+  tabs.className = "admin-tabs";
+  const tabDefs = [["overview","Overview"],["round","Round Rankings"],["overall","Overall Standings"]];
+  tabDefs.forEach(([id,label])=>{
+    const b = document.createElement("button");
+    b.className = "admin-tab" + (state.adminTab===id?" active":"");
+    b.textContent = label;
+    b.onclick = ()=>{ state.adminTab=id; render(); };
+    tabs.appendChild(b);
+  });
+  const refreshBtn = document.createElement("button");
+  refreshBtn.className = "btn ghost";
+  refreshBtn.style.marginLeft = "auto";
+  refreshBtn.style.marginBottom = "10px";
+  refreshBtn.textContent = state.loading? "Refreshing…" : "Refresh";
+  refreshBtn.onclick = refreshAdminData;
+
+  const tabRow = document.createElement("div");
+  tabRow.style.display = "flex";
+  tabRow.style.alignItems = "center";
+  tabRow.appendChild(tabs);
+  wrap.appendChild(tabRow);
+  wrap.appendChild(refreshBtn);
+
+  if(!state.adminAllEntries){
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    empty.innerHTML = `<div class="icon">&#9733;</div>Loading live scores&hellip;`;
+    wrap.appendChild(empty);
+    return wrap;
+  }
+
+  if(state.adminTab==="overview") wrap.appendChild(AdminOverview());
+  else if(state.adminTab==="round") wrap.appendChild(AdminRoundRankings());
+  else if(state.adminTab==="overall") wrap.appendChild(AdminOverall());
+
+  if(state.adminDrill){
+    wrap.appendChild(AdminDrillTable());
+  }
+
+  return wrap;
+}
+
+function AdminOverview(){
+  const wrap = document.createElement("div");
+  const wrapTable = document.createElement("div");
+  wrapTable.className = "matrix-wrap";
+  const table = document.createElement("table");
+  table.className = "matrix";
+  let thead = "<thead><tr><th>Judge</th>";
+  ROUNDS.forEach(r=> thead += `<th>${r.name}</th>`);
+  thead += "</tr></thead>";
+  table.innerHTML = thead;
+  const tbody = document.createElement("tbody");
+  JUDGES.forEach(j=>{
+    const tr = document.createElement("tr");
+    let row = `<td>${j}</td>`;
+    ROUNDS.forEach(r=>{
+      const entry = (state.adminAllEntries[r.id] && state.adminAllEntries[r.id][j]) || {scores:{},finalized:false};
+      const count = Object.keys(entry.scores||{}).length;
+      let cls="notstarted", label="Not started";
+      if(entry.finalized){ cls="finalized"; label="Finalized"; }
+      else if(count>0){ cls="inprogress"; label="In progress"; }
+      row += `<td class="status-cell" data-round="${r.id}" data-judge="${j}" title="${label}">
+        <span class="mini-pill ${cls}"></span>
+        <span class="cell-frac">${count}/${COUNTRIES.length}</span>
+      </td>`;
+    });
+    tr.innerHTML = row;
+    tbody.appendChild(tr);
+  });
+  table.appendChild(tbody);
+  wrapTable.appendChild(table);
+  wrap.appendChild(wrapTable);
+
+  const legend = document.createElement("div");
+  legend.style.cssText = "display:flex;gap:18px;margin-top:14px;font-size:12px;color:var(--text-dim);flex-wrap:wrap;";
+  legend.innerHTML = `
+    <span><span class="mini-pill notstarted" style="display:inline-block;vertical-align:middle;margin-right:6px;"></span>Not started</span>
+    <span><span class="mini-pill inprogress" style="display:inline-block;vertical-align:middle;margin-right:6px;"></span>In progress</span>
+    <span><span class="mini-pill finalized" style="display:inline-block;vertical-align:middle;margin-right:6px;"></span>Finalized</span>
+    <span style="margin-left:auto;">Click a cell to view a judge's scores</span>
+  `;
+  wrap.appendChild(legend);
+
+  wrap.querySelectorAll(".status-cell").forEach(td=>{
+    td.onclick = ()=>{
+      state.adminDrill = { roundId: td.dataset.round, judge: td.dataset.judge };
+      render();
+    };
+  });
+
+  return wrap;
+}
+
+function AdminDrillTable(){
+  const wrap = document.createElement("div");
+  wrap.style.marginTop = "26px";
+  const { roundId, judge } = state.adminDrill;
+  const round = roundById(roundId);
+  const entry = (state.adminAllEntries[roundId] && state.adminAllEntries[roundId][judge]) || {scores:{},finalized:false};
+  const head = document.createElement("div");
+  head.className = "section-head";
+  head.innerHTML = `<h3>${judge} — ${round.name}</h3><span class="phase-tag">${entry.finalized?"Finalized":"In progress"}</span>`;
+  wrap.appendChild(head);
+  if(Object.keys(entry.scores).length===0){
+    const e = document.createElement("div");
+    e.className = "empty-state";
+    e.innerHTML = `<div class="icon">&mdash;</div>No scores entered yet for this round.`;
+    wrap.appendChild(e);
+  } else {
+    wrap.appendChild(ResultsTable(entry.scores));
+  }
+  const closeBtn = document.createElement("button");
+  closeBtn.className = "btn ghost";
+  closeBtn.style.marginTop = "14px";
+  closeBtn.textContent = "Close";
+  closeBtn.onclick = ()=>{ state.adminDrill=null; render(); };
+  wrap.appendChild(closeBtn);
+  return wrap;
+}
+
+function AdminRoundRankings(){
+  const wrap = document.createElement("div");
+  const selRow = document.createElement("div");
+  selRow.className = "select-row";
+  const sel = document.createElement("select");
+  ROUNDS.forEach(r=>{
+    const opt = document.createElement("option");
+    opt.value = r.id; opt.textContent = `${r.phase} — ${r.name}`;
+    if(r.id===state.adminRoundSel) opt.selected = true;
+    sel.appendChild(opt);
+  });
+  sel.onchange = ()=>{ state.adminRoundSel = sel.value; render(); };
+  selRow.appendChild(sel);
+  wrap.appendChild(selRow);
+
+  const roundId = state.adminRoundSel;
+  const roundEntries = state.adminAllEntries[roundId] || {};
+  const judgesScored = JUDGES.filter(j=> roundEntries[j] && Object.keys(roundEntries[j].scores||{}).length>0);
+  const judgesFinalized = JUDGES.filter(j=> roundEntries[j] && roundEntries[j].finalized);
+
+  const note = document.createElement("div");
+  note.className = "note";
+  note.textContent = `${judgesFinalized.length} of ${JUDGES.length} judges finalized this round · ${judgesScored.length} have started.`;
+  wrap.appendChild(note);
+
+  const hasMissingPhoto = COUNTRIES.some(c => (IMAGES[roundId] && IMAGES[roundId][c] && IMAGES[roundId][c].length===0));
+  if(hasMissingPhoto){
+    const warn = document.createElement("div");
+    warn.className = "note";
+    warn.style.borderColor = "var(--amber)";
+    warn.style.color = "var(--amber)";
+    const missing = COUNTRIES.filter(c => (IMAGES[roundId] && IMAGES[roundId][c] && IMAGES[roundId][c].length===0));
+    warn.textContent = `Heads up: photo(s) still missing for ${missing.join(", ")} in this round.`;
+    wrap.appendChild(warn);
+  }
+
+  const rows = COUNTRIES.map(country=>{
+    const perJudge = JUDGES.map(j=>{
+      const e = roundEntries[j];
+      return e && e.scores[country]!==undefined ? e.scores[country] : null;
+    });
+    const vals = perJudge.filter(v=>v!==null);
+    const avg = vals.length? vals.reduce((a,b)=>a+b,0)/vals.length : null;
+    return { country, perJudge, avg, n: vals.length };
+  }).sort((a,b)=>{
+    if(a.avg===null && b.avg===null) return 0;
+    if(a.avg===null) return 1;
+    if(b.avg===null) return -1;
+    return b.avg - a.avg;
+  });
+
+  const table = document.createElement("table");
+  table.className = "results-table";
+  let thead = "<thead><tr><th>Rank</th><th>Country</th>";
+  JUDGES.forEach(j=> thead += `<th>${j.replace("Judge ","J")}</th>`);
+  thead += "<th>Average</th></tr></thead>";
+  table.innerHTML = thead;
+  const tbody = document.createElement("tbody");
+  rows.forEach((row,i)=>{
+    const rc = i===0?"gold":i===1?"silver":i===2?"bronze":"";
+    let tr = `<tr><td><span class="rank-badge ${rc}">${i+1}</span></td><td>${row.country}</td>`;
+    row.perJudge.forEach(v=>{
+      tr += v!==null ? `<td>${v.toFixed(1)}</td>` : `<td class="dim-cell">—</td>`;
+    });
+    tr += `<td class="score-cell">${row.avg!==null? row.avg.toFixed(2): "—"}</td></tr>`;
+    tbody.innerHTML += tr;
+  });
+  table.appendChild(tbody);
+  wrap.appendChild(table);
+  return wrap;
+}
+
+function AdminOverall(){
+  const wrap = document.createElement("div");
+  const note = document.createElement("div");
+  note.className = "note";
+  note.textContent = "Live combined average across all rounds with scores entered so far. Not an official result until every judge finalizes every round.";
+  wrap.appendChild(note);
+
+  const rows = COUNTRIES.map(country=>{
+    let sum=0, n=0;
+    ROUNDS.forEach(r=>{
+      JUDGES.forEach(j=>{
+        const e = state.adminAllEntries[r.id] && state.adminAllEntries[r.id][j];
+        if(e && e.scores[country]!==undefined){ sum += e.scores[country]; n++; }
+      });
+    });
+    return { country, avg: n? sum/n : null, n };
+  }).sort((a,b)=>{
+    if(a.avg===null && b.avg===null) return 0;
+    if(a.avg===null) return 1;
+    if(b.avg===null) return -1;
+    return b.avg-a.avg;
+  });
+
+  const table = document.createElement("table");
+  table.className = "results-table";
+  table.innerHTML = `<thead><tr><th>Rank</th><th>Country</th><th># Scores Counted</th><th>Combined Average</th></tr></thead>`;
+  const tbody = document.createElement("tbody");
+  rows.forEach((row,i)=>{
+    const rc = i===0?"gold":i===1?"silver":i===2?"bronze":"";
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td><span class="rank-badge ${rc}">${i+1}</span></td><td>${row.country}</td><td class="dim-cell">${row.n} / ${ROUNDS.length*JUDGES.length}</td><td class="score-cell">${row.avg!==null? row.avg.toFixed(2):"—"}</td>`;
+    tbody.appendChild(tr);
+  });
+  table.appendChild(tbody);
+  wrap.appendChild(table);
+  return wrap;
+}
+
+render();
+</script>
+</body>
+</html>
