@@ -379,8 +379,62 @@ const ROUNDS = [
   {id:"opening_wear",     phase:"Semifinals",               name:"Opening Wear",      photos:2},
   {id:"swimsuits",        phase:"Semifinals",               name:"Swimsuits",         photos:2},
   {id:"evening_gowns",    phase:"Semifinals",               name:"Evening Gowns",     photos:2},
+  {id:"qna",              phase:"Finals",                   name:"Q&A Round",         photos:1},
+  {id:"final_look",       phase:"Finals",                   name:"Final Look",        photos:0, isCollage:true},
 ];
-const PHASES = ["Preliminary Competition","Semifinals"];
+const PHASES = ["Preliminary Competition","Semifinals","Finals"];
+
+/* Stage weighting — edit these numbers if your pageant uses different splits */
+const PRELIM_ROUNDS = ["portraits","national_costume","ao_dai","glamshots"];
+const PRELIM_WEIGHTS = { portraits:0.25, national_costume:0.25, ao_dai:0.25, glamshots:0.25 };
+const SEMI_ROUNDS = ["opening_wear","swimsuits","evening_gowns"];
+const SEMI_WEIGHTS = { opening_wear:0.33, swimsuits:0.33, evening_gowns:0.34 };
+const FINALS_ROUNDS = ["qna","final_look"];
+const FINALS_WEIGHTS = { qna:0.20, final_look:0.80 };
+const TOP12_COUNT = 12;
+const TOP5_COUNT = 5;
+
+/* Special award categories: highest average score in a single round.
+   "National Costume" is Judges' Choice (a vote, not a score) — handled separately. */
+const AWARD_ROUNDS = [
+  {roundId:"portraits",        label:"Best Portrait"},
+  {roundId:"national_costume", label:"Best National Costume"},
+  {roundId:"glamshots",        label:"Miss Photogenic"},
+  {roundId:"ao_dai",           label:"Ao Dai Challenge Winner"},
+  {roundId:"opening_wear",     label:"Best Opening Wear"},
+  {roundId:"swimsuits",        label:"Best in Swimsuit"},
+  {roundId:"evening_gowns",    label:"Best in Evening Gown"},
+];
+
+/* Q&A source material — paste Google Drive file IDs here the same way IMAGES
+   works, once you have the folder ready. Empty arrays show a "not uploaded yet" card. */
+const QNA_MATERIALS = {
+  BRAZIL:["1uh-yeelLaIwOgTGDMR-TI-9p-Oci_1QC"],
+  CAMBODIA:["1LI1QBSKp8BriE11HJlqxY0s__0xdBOIx"],
+  COLOMBIA:["1QBfvk3_4sVeeKFO6Yyg8dq9QQdT418c3"],
+  INDIA:["1yERZwKWerLGSTQMGVMf8wROuxIQZ5VyP"],
+  INDONESIA:["1OpIdKCzNKSBy56JmFJHZRAuEoWAT9acT"],
+  JAMAICA:["1HTj_tfSEzocy25SrA9ypMOAOjxk-rWJh"],
+  JAPAN:["164AeYGXyri_TGdVVMJ8utfInJSBseQs1"],
+  MYANMAR:["1eEKAb6gMqeQMn5fOMoDBXv4jHg5PFZDi"],
+  PALESTINE:["126kaiOZaBML67c0DaD_mxIJtSjndrypQ"],
+  PANAMA:["1SdYgeIBlv9WRpWIL9iqaWYxz7qneyODL"],
+  PARAGUAY:["133_z0L1v57w5IeUpOhBy7U0oGv4M6N6V"],
+  PERU:["1AxwZjn6ZfuqDqlA_BV_QCTJ__yxViw95"],
+  PHILIPPINES:["1f-fmnrA-R-2Hi9lCK39DYyivRSbDACET"],
+  RUSSIA:["1ojyopL8KiLpk5HqalI41zQIPjCmhy-bp"],
+  SERBIA:["1nJxKmst3iHL1Z3jHEwU0NP4msdp_p2HD"],
+  SINGAPORE:["1_Ydrq1Zu2i3yc5LsX8V3qFeerT_eF-v8"],
+  "SOUTH AFRICA":["1z5g6rth-YYR6zS-4X9SxKUYjUYrPIost"],
+  SPAIN:["1Rr9S8s0P0d510RagUhWPCmyHpWiBUHWS"],
+  THAILAND:["1Qyu2VBVet7eNiYRvO1Pz68D9pz3ReIix"],
+  VENEZUELA:["1Y5kE83omNtRk8sjysR3xiuXmD1BV3TVh"],
+  VIETNAM:["1KT3GtQAy_DHwx1ScdUixufcM-ht0gZQO"]
+};
+
+/* Rounds shown as thumbnails inside the Final Look collage, in display order */
+const FINAL_LOOK_ROUNDS = ["portraits","glamshots","national_costume","ao_dai","opening_wear","swimsuits","evening_gowns"];
+
 
 const IMAGES = {
 portraits:{
@@ -583,6 +637,84 @@ async function loadAllEntries(){
   return out;
 }
 
+/* Stage config: which countries have officially advanced */
+async function loadStageConfig(){
+  if(!firebaseReady) return { top12:null, top5:null };
+  try{
+    const doc = await db.collection("config").doc("stage").get();
+    if(doc.exists) return Object.assign({top12:null, top5:null}, doc.data());
+  }catch(e){ console.error(e); }
+  return { top12:null, top5:null };
+}
+async function saveStageConfig(cfg){
+  if(!firebaseReady){ toast("Firebase isn't configured yet — this won't be saved."); return; }
+  await db.collection("config").doc("stage").set(cfg);
+}
+
+/* Judges' Choice vote for Best National Costume */
+async function loadVote(judge){
+  if(!firebaseReady) return null;
+  try{
+    const doc = await db.collection("votes").doc(judge).get();
+    if(doc.exists) return doc.data();
+  }catch(e){ console.error(e); }
+  return null;
+}
+async function saveVote(judge, country){
+  if(!firebaseReady){ toast("Firebase isn't configured yet — this won't be saved."); return; }
+  await db.collection("votes").doc(judge).set({ ncChoice: country, updatedAt: new Date().toISOString() });
+}
+async function loadAllVotes(){
+  const out = {};
+  if(!firebaseReady) return out;
+  try{
+    const snap = await db.collection("votes").get();
+    snap.forEach(doc=>{ out[doc.id] = doc.data(); });
+  }catch(e){ console.error(e); }
+  return out;
+}
+
+/* =========================================================
+   TABULATION HELPERS
+   ========================================================= */
+/* Average score for one country in one round, across every judge who has scored it. */
+function roundAverage(entriesForRound, country){
+  if(!entriesForRound) return null;
+  const vals = [];
+  JUDGES.forEach(j=>{
+    const e = entriesForRound[j];
+    if(e && e.scores && e.scores[country]!==undefined) vals.push(e.scores[country]);
+  });
+  return vals.length ? vals.reduce((a,b)=>a+b,0)/vals.length : null;
+}
+
+/* Weighted combined score for one country across a set of rounds. Rounds with no
+   scores yet are simply excluded (not treated as zero), so partial data doesn't tank a rank. */
+function weightedScore(allEntries, country, roundIds, weights){
+  let sum = 0, weightUsed = 0;
+  roundIds.forEach(rid=>{
+    const avg = roundAverage(allEntries[rid], country);
+    if(avg!==null){ sum += avg * weights[rid]; weightUsed += weights[rid]; }
+  });
+  if(weightUsed===0) return null;
+  return sum / weightUsed; // normalize so partial-data rounds don't unfairly deflate the score
+}
+
+/* Ranked list of {country, avg, breakdown} for a set of countries + rounds + weights */
+function rankCountries(allEntries, countryList, roundIds, weights){
+  return countryList.map(country=>{
+    const breakdown = {};
+    roundIds.forEach(rid=> breakdown[rid] = roundAverage(allEntries[rid], country));
+    const combined = weightedScore(allEntries, country, roundIds, weights);
+    return { country, combined, breakdown };
+  }).sort((a,b)=>{
+    if(a.combined===null && b.combined===null) return 0;
+    if(a.combined===null) return 1;
+    if(b.combined===null) return -1;
+    return b.combined - a.combined;
+  });
+}
+
 /* =========================================================
    APP STATE
    ========================================================= */
@@ -601,7 +733,19 @@ const state = {
   confirmFinalize:false,
   pendingJudge:null,
   adminAuthed:false,
+  stageConfig:{ top12:null, top5:null },
+  myVote:null,
+  adminAllVotes:null,
+  confirmLock:null, // {type:'top12'|'top5', list:[...]}
 };
+
+/* Countries a judge should actually see/score for a given round.
+   Prelim + Semis always use the full field; Finals rounds are restricted
+   to whichever countries have officially advanced. */
+function countriesForRound(roundId){
+  if(roundId==="qna" || roundId==="final_look") return state.stageConfig.top5 || [];
+  return COUNTRIES;
+}
 
 function toast(msg){
   const t = document.getElementById("toast");
@@ -812,12 +956,16 @@ function JudgeRounds(){
 
 async function renderJudgeRoundList(holder){
   holder.innerHTML = `<div class="empty-state"><div class="icon">&#9733;</div>Loading your rounds&hellip;</div>`;
+  state.stageConfig = await loadStageConfig();
   const statuses = {};
   for(const r of ROUNDS){
     statuses[r.id] = await loadEntry(r.id, state.judge);
   }
   holder.innerHTML = "";
   PHASES.forEach(phase=>{
+    if(phase==="Finals" && !(state.stageConfig.top5 && state.stageConfig.top5.length)){
+      return; // finalists not announced yet — hide this phase entirely
+    }
     const sec = document.createElement("div");
     const head = document.createElement("div");
     head.className = "section-head";
@@ -828,21 +976,23 @@ async function renderJudgeRoundList(holder){
     list.className = "round-list";
     ROUNDS.filter(r=>r.phase===phase).forEach(r=>{
       const entry = statuses[r.id];
-      const scoredCount = Object.keys(entry.scores||{}).length;
+      const roundCountries = countriesForRound(r.id);
+      const scoredCount = roundCountries.filter(c=> entry.scores[c]!==undefined).length;
       let statusClass="notstarted", statusLabel="Not started";
       if(entry.finalized){ statusClass="finalized"; statusLabel="Finalized"; }
-      else if(scoredCount>0){ statusClass="inprogress"; statusLabel=`In progress · ${scoredCount}/${COUNTRIES.length}`; }
+      else if(scoredCount>0){ statusClass="inprogress"; statusLabel=`In progress · ${scoredCount}/${roundCountries.length}`; }
 
       const row = document.createElement("div");
       row.className = "round-row";
+      const photoLabel = r.isCollage ? "Full gallery" : (r.photos===1?"1 photo":"2 photos");
       row.innerHTML = `
         <div class="rname">
           <span class="name">${r.name}</span>
-          <span class="meta">${r.photos===1?"1 photo":"2 photos"} per delegate &middot; ${COUNTRIES.length} countries</span>
+          <span class="meta">${photoLabel} per delegate &middot; ${roundCountries.length} ${roundCountries.length===1?'country':'countries'}</span>
         </div>
         <div class="round-row-right">
           <span class="status-pill ${statusClass}">${statusLabel}</span>
-          <button class="btn ${entry.finalized?'secondary':''}">${entry.finalized? "View Results" : (scoredCount>0? "Continue" : "Start")}</button>
+          <button class="btn ${entry.finalized?'secondary':''}" ${roundCountries.length===0?'disabled':''}>${entry.finalized? "View Results" : (scoredCount>0? "Continue" : "Start")}</button>
         </div>`;
       row.querySelector("button").onclick = ()=>openRound(r.id);
       list.appendChild(row);
@@ -855,10 +1005,11 @@ async function renderJudgeRoundList(holder){
 async function openRound(roundId){
   state.roundId = roundId;
   state.entry = await loadEntry(roundId, state.judge);
-  const firstUnscored = COUNTRIES.findIndex(c=> state.entry.scores[c]===undefined);
+  const roundCountries = countriesForRound(roundId);
+  const firstUnscored = roundCountries.findIndex(c=> state.entry.scores[c]===undefined);
   state.countryIdx = firstUnscored===-1 ? 0 : firstUnscored;
-  const cur = COUNTRIES[state.countryIdx];
-  state.draftScore = state.entry.scores[cur] !== undefined ? state.entry.scores[cur] : 8.5;
+  const cur = roundCountries[state.countryIdx];
+  state.draftScore = cur!==undefined && state.entry.scores[cur] !== undefined ? state.entry.scores[cur] : 8.5;
   state.view = "judgeRating";
   render();
 }
@@ -866,12 +1017,22 @@ async function openRound(roundId){
 function JudgeRating(){
   const wrap = document.createElement("div");
   const round = roundById(state.roundId);
-  const country = COUNTRIES[state.countryIdx];
-  const scoredCount = Object.keys(state.entry.scores||{}).length;
-  const pct = Math.round((scoredCount/COUNTRIES.length)*100);
+  const roundCountries = countriesForRound(state.roundId);
+  const country = roundCountries[state.countryIdx];
+  const scoredCount = roundCountries.filter(c=> state.entry.scores[c]!==undefined).length;
+  const pct = roundCountries.length ? Math.round((scoredCount/roundCountries.length)*100) : 0;
   const finalized = state.entry.finalized;
 
   wrap.innerHTML = `<div class="crumb"><button id="backRounds">&larr; ${round.phase} &middot; Rounds</button></div>`;
+
+  if(roundCountries.length===0){
+    const e = document.createElement("div");
+    e.className = "empty-state";
+    e.innerHTML = `<div class="icon">&mdash;</div>Finalists haven't been announced yet.`;
+    wrap.appendChild(e);
+    wrap.querySelector("#backRounds").onclick = ()=>{ state.view="judgeRounds"; render(); };
+    return wrap;
+  }
 
   if(finalized){
     const banner = document.createElement("div");
@@ -888,14 +1049,25 @@ function JudgeRating(){
     return wrap;
   }
 
+  // Judges' Choice vote panel removed — Best National Costume is now score-based like the others
+
+  // Instructions — shown only on the Final Look round
+  if(state.roundId==="final_look"){
+    const instr = document.createElement("div");
+    instr.className = "note";
+    instr.style.cssText = "margin-bottom:18px;line-height:1.6;";
+    instr.innerHTML = `&#10024;&nbsp; <strong style="color:var(--cream);">How to score Final Look:</strong> below is every look this finalist has shown across the competition — Portrait, Glamshot, National Costume, Ao Dai, Opening Wear, Swimsuit, and Evening Gown. Give <strong>one overall score</strong> for their complete presentation and consistency across all of it &mdash; not a score for any single photo.`;
+    wrap.appendChild(instr);
+  }
+
   const top = document.createElement("div");
   top.className = "rating-top";
   top.innerHTML = `
     <div class="progress-wrap">
-      <div class="progress-label"><span>${round.name}</span><span>${scoredCount} / ${COUNTRIES.length} scored</span></div>
+      <div class="progress-label"><span>${round.name}</span><span>${scoredCount} / ${roundCountries.length} scored</span></div>
       <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
     </div>
-    <button class="btn ${scoredCount===COUNTRIES.length? '':'ghost'}" id="finalizeBtn" ${scoredCount<COUNTRIES.length?'disabled':''}>
+    <button class="btn ${scoredCount===roundCountries.length? '':'ghost'}" id="finalizeBtn" ${scoredCount<roundCountries.length?'disabled':''}>
       Finalize Round
     </button>
   `;
@@ -909,17 +1081,23 @@ function JudgeRating(){
   const stage = document.createElement("div");
   stage.className = "stage";
 
-  const ids = (IMAGES[state.roundId] && IMAGES[state.roundId][country]) || [];
   let photosHtml = "";
-  if(ids.length===0){
-    photosHtml = `<div class="photo-row"><div class="photo-card"><div class="photo-missing"><span class="icon">&#128247;</span><span class="txt">Photo not yet uploaded for ${country}</span></div></div></div>`;
+  if(state.roundId==="final_look"){
+    photosHtml = FinalLookCollageHtml(country);
   } else {
-    photosHtml = `<div class="photo-row">` + ids.map((id,i)=>`
-      <div class="photo-card">
-        ${ids.length>1?`<span class="sash">Look ${i+1}</span>`:""}
-        <img src="${imgUrl(id,1000)}" alt="${country}" loading="lazy" onerror="this.onerror=null;this.src='${imgUrlFallback(id,1000)}';">
-      </div>`).join("") + `</div>`;
+    const ids = state.roundId==="qna" ? (QNA_MATERIALS[country]||[]) : ((IMAGES[state.roundId] && IMAGES[state.roundId][country]) || []);
+    if(ids.length===0){
+      photosHtml = `<div class="photo-row"><div class="photo-card"><div class="photo-missing"><span class="icon">&#128247;</span><span class="txt">${state.roundId==="qna"?"Q&A response":"Photo"} not yet uploaded for ${country}</span></div></div></div>`;
+    } else {
+      photosHtml = `<div class="photo-row">` + ids.map((id,i)=>`
+        <div class="photo-card">
+          ${ids.length>1?`<span class="sash">Look ${i+1}</span>`:""}
+          <img src="${imgUrl(id,1000)}" alt="${country}" loading="lazy" onerror="this.onerror=null;this.src='${imgUrlFallback(id,1000)}';">
+        </div>`).join("") + `</div>`;
+    }
   }
+
+  const scoreLabel = state.roundId==="final_look" ? "Overall Final Look score" : "Type a score, or use &minus; / &#43; &middot; range 7.0&ndash;10.0";
 
   stage.innerHTML = `
     <div class="country-eyebrow">Delegate</div>
@@ -934,7 +1112,7 @@ function JudgeRating(){
         </div>
         <button class="stepper-btn" id="plus">&#43;</button>
       </div>
-      <div class="score-hint">Type a score, or use &minus; / &#43; &middot; range 7.0&ndash;10.0</div>
+      <div class="score-hint">${scoreLabel}</div>
       <div class="rating-actions">
         <button class="btn ghost" id="prevBtn" ${state.countryIdx===0?'disabled':''}>&larr; Previous</button>
         <button class="btn big" id="saveNextBtn">${state.entry.scores[country]!==undefined?"Update & Next":"Save & Next"} &rarr;</button>
@@ -945,7 +1123,7 @@ function JudgeRating(){
 
   const nav = document.createElement("div");
   nav.className = "nav-strip";
-  COUNTRIES.forEach((c,i)=>{
+  roundCountries.forEach((c,i)=>{
     const chip = document.createElement("div");
     let cls = "nav-chip";
     if(state.entry.scores[c]!==undefined) cls += " scored";
@@ -986,7 +1164,7 @@ function JudgeRating(){
   wrap.querySelector("#prevBtn").onclick = ()=>{
     if(state.countryIdx>0){
       state.countryIdx--;
-      const c = COUNTRIES[state.countryIdx];
+      const c = roundCountries[state.countryIdx];
       state.draftScore = state.entry.scores[c]!==undefined? state.entry.scores[c] : 8.5;
       render();
     }
@@ -997,15 +1175,54 @@ function JudgeRating(){
     state.entry.scores[country] = clamped;
     await saveEntry(state.roundId, state.judge, state.entry);
     toast(`Saved ${country} — ${clamped.toFixed(1)}`);
-    if(state.countryIdx < COUNTRIES.length-1){
+    if(state.countryIdx < roundCountries.length-1){
       state.countryIdx++;
-      const c = COUNTRIES[state.countryIdx];
+      const c = roundCountries[state.countryIdx];
       state.draftScore = state.entry.scores[c]!==undefined? state.entry.scores[c] : 8.5;
     }
     render();
   };
 
   return wrap;
+}
+
+/* Small gallery of a finalist's looks across every prior round, used only in Final Look scoring. */
+function FinalLookCollageHtml(country){
+  const cards = FINAL_LOOK_ROUNDS.map(rid=>{
+    const r = roundById(rid);
+    const ids = (IMAGES[rid] && IMAGES[rid][country]) || [];
+    const imgHtml = ids.length
+      ? `<img src="${imgUrl(ids[0],600)}" alt="${country} ${r.name}" loading="lazy" onerror="this.onerror=null;this.src='${imgUrlFallback(ids[0],600)}';">`
+      : `<div class="photo-missing" style="padding:8px;"><span class="icon" style="font-size:16px;">&#128247;</span></div>`;
+    return `<div class="photo-card" style="max-width:150px;aspect-ratio:3/4;">${imgHtml}<span class="sash" style="left:-30px;font-size:8px;padding:3px 34px;">${r.name}</span></div>`;
+  }).join("");
+  return `<div class="photo-row">${cards}</div>`;
+}
+
+/* Judges' Choice pick for Best National Costume — a vote, not a score */
+function JudgesChoicePanel(){
+  const panel = document.createElement("div");
+  panel.className = "note";
+  panel.style.cssText = "display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between;margin-bottom:18px;";
+  panel.innerHTML = `
+    <span>&#127942;&nbsp; <strong style="color:var(--cream);">Judges' Choice</strong> — pick your favorite National Costume for the special award. ${state.myVote? `Current pick: <strong style="color:var(--gold-bright);">${state.myVote}</strong>` : "No pick yet."}</span>
+    <span style="display:flex;gap:8px;align-items:center;">
+      <select id="ncVoteSelect" style="min-width:160px;">
+        <option value="">Choose a country&hellip;</option>
+        ${COUNTRIES.map(c=>`<option value="${c}" ${state.myVote===c?'selected':''}>${c}</option>`).join("")}
+      </select>
+      <button class="btn secondary" id="ncVoteSubmit">Save Pick</button>
+    </span>
+  `;
+  panel.querySelector("#ncVoteSubmit").onclick = async ()=>{
+    const sel = panel.querySelector("#ncVoteSelect").value;
+    if(!sel){ toast("Choose a country first"); return; }
+    await saveVote(state.judge, sel);
+    state.myVote = sel;
+    toast(`Judges' Choice saved: ${sel}`);
+    render();
+  };
+  return panel;
 }
 
 function SidebarLeaderboard(){
@@ -1073,6 +1290,8 @@ function FinalizeModal(){
 async function refreshAdminData(){
   state.loading = true;
   state.adminAllEntries = await loadAllEntries();
+  state.stageConfig = await loadStageConfig();
+  state.adminAllVotes = await loadAllVotes();
   state.loading = false;
   render();
 }
@@ -1088,7 +1307,7 @@ function AdminShell(){
   `;
   const tabs = document.createElement("div");
   tabs.className = "admin-tabs";
-  const tabDefs = [["overview","Overview"],["round","Round Rankings"],["overall","Overall Standings"]];
+  const tabDefs = [["overview","Overview"],["round","Round Rankings"],["prelim","Preliminary"],["semis","Semifinals"],["finals","Finals"],["awards","Special Awards"]];
   tabDefs.forEach(([id,label])=>{
     const b = document.createElement("button");
     b.className = "admin-tab" + (state.adminTab===id?" active":"");
@@ -1120,7 +1339,14 @@ function AdminShell(){
 
   if(state.adminTab==="overview") wrap.appendChild(AdminOverview());
   else if(state.adminTab==="round") wrap.appendChild(AdminRoundRankings());
-  else if(state.adminTab==="overall") wrap.appendChild(AdminOverall());
+  else if(state.adminTab==="prelim") wrap.appendChild(AdminPreliminary());
+  else if(state.adminTab==="semis") wrap.appendChild(AdminSemifinals());
+  else if(state.adminTab==="finals") wrap.appendChild(AdminFinals());
+  else if(state.adminTab==="awards") wrap.appendChild(AdminAwards());
+
+  if(state.confirmLock){
+    wrap.appendChild(LockConfirmModal());
+  }
 
   if(state.adminDrill){
     wrap.appendChild(AdminDrillTable());
@@ -1145,13 +1371,14 @@ function AdminOverview(){
     let row = `<td>${j}</td>`;
     ROUNDS.forEach(r=>{
       const entry = (state.adminAllEntries[r.id] && state.adminAllEntries[r.id][j]) || {scores:{},finalized:false};
-      const count = Object.keys(entry.scores||{}).length;
+      const roundCountries = countriesForRound(r.id);
+      const count = roundCountries.filter(c=> entry.scores[c]!==undefined).length;
       let cls="notstarted", label="Not started";
       if(entry.finalized){ cls="finalized"; label="Finalized"; }
       else if(count>0){ cls="inprogress"; label="In progress"; }
       row += `<td class="status-cell" data-round="${r.id}" data-judge="${j}" title="${label}">
         <span class="mini-pill ${cls}"></span>
-        <span class="cell-frac">${count}/${COUNTRIES.length}</span>
+        <span class="cell-frac">${count}/${roundCountries.length}</span>
       </td>`;
     });
     tr.innerHTML = row;
@@ -1225,6 +1452,7 @@ function AdminRoundRankings(){
 
   const roundId = state.adminRoundSel;
   const roundEntries = state.adminAllEntries[roundId] || {};
+  const roundCountries = countriesForRound(roundId);
   const judgesScored = JUDGES.filter(j=> roundEntries[j] && Object.keys(roundEntries[j].scores||{}).length>0);
   const judgesFinalized = JUDGES.filter(j=> roundEntries[j] && roundEntries[j].finalized);
 
@@ -1233,18 +1461,26 @@ function AdminRoundRankings(){
   note.textContent = `${judgesFinalized.length} of ${JUDGES.length} judges finalized this round · ${judgesScored.length} have started.`;
   wrap.appendChild(note);
 
-  const hasMissingPhoto = COUNTRIES.some(c => (IMAGES[roundId] && IMAGES[roundId][c] && IMAGES[roundId][c].length===0));
+  if(roundCountries.length===0){
+    const e = document.createElement("div");
+    e.className = "empty-state";
+    e.innerHTML = `<div class="icon">&mdash;</div>Finalists haven't been announced yet, so there's nothing to rank here.`;
+    wrap.appendChild(e);
+    return wrap;
+  }
+
+  const hasMissingPhoto = roundCountries.some(c => (IMAGES[roundId] && IMAGES[roundId][c] && IMAGES[roundId][c].length===0));
   if(hasMissingPhoto){
     const warn = document.createElement("div");
     warn.className = "note";
     warn.style.borderColor = "var(--amber)";
     warn.style.color = "var(--amber)";
-    const missing = COUNTRIES.filter(c => (IMAGES[roundId] && IMAGES[roundId][c] && IMAGES[roundId][c].length===0));
+    const missing = roundCountries.filter(c => (IMAGES[roundId] && IMAGES[roundId][c] && IMAGES[roundId][c].length===0));
     warn.textContent = `Heads up: photo(s) still missing for ${missing.join(", ")} in this round.`;
     wrap.appendChild(warn);
   }
 
-  const rows = COUNTRIES.map(country=>{
+  const rows = roundCountries.map(country=>{
     const perJudge = JUDGES.map(j=>{
       const e = roundEntries[j];
       return e && e.scores[country]!==undefined ? e.scores[country] : null;
@@ -1280,41 +1516,232 @@ function AdminRoundRankings(){
   return wrap;
 }
 
-function AdminOverall(){
+function LockConfirmModal(){
+  const overlay = document.createElement("div");
+  overlay.className = "modal-overlay";
+  const { type, list } = state.confirmLock;
+  const label = type==="top12" ? `Top ${TOP12_COUNT} & advance to Semifinals` : `Top ${TOP5_COUNT} & advance to Finals`;
+  overlay.innerHTML = `
+    <div class="modal">
+      <h3>Lock the ${label}?</h3>
+      <p>This sets the official list based on current scores. You can re-lock later if more scores come in, but judges relying on the current finalist list may need to be notified.</p>
+      <p style="color:var(--gold-bright);font-size:13px;">${list.join(", ")}</p>
+      <div class="modal-actions">
+        <button class="btn ghost" id="cancelLock">Cancel</button>
+        <button class="btn danger" id="confirmLockBtn">Yes, Lock It In</button>
+      </div>
+    </div>`;
+  overlay.querySelector("#cancelLock").onclick = ()=>{ state.confirmLock=null; render(); };
+  overlay.querySelector("#confirmLockBtn").onclick = async ()=>{
+    const cfg = Object.assign({}, state.stageConfig);
+    cfg[type] = list;
+    await saveStageConfig(cfg);
+    state.stageConfig = cfg;
+    state.confirmLock = null;
+    toast(`${label} locked`);
+    render();
+  };
+  return overlay;
+}
+
+function AdminPreliminary(){
   const wrap = document.createElement("div");
   const note = document.createElement("div");
   note.className = "note";
-  note.textContent = "Live combined average across all rounds with scores entered so far. Not an official result until every judge finalizes every round.";
+  note.textContent = `Combined average across Beauty Portraits, National Costumes, Ao Dai Challenge and Glamshots (equal weight). Lock the Top ${TOP12_COUNT} once judging is complete to advance them to Semifinals.`;
   wrap.appendChild(note);
 
-  const rows = COUNTRIES.map(country=>{
-    let sum=0, n=0;
-    ROUNDS.forEach(r=>{
-      JUDGES.forEach(j=>{
-        const e = state.adminAllEntries[r.id] && state.adminAllEntries[r.id][j];
-        if(e && e.scores[country]!==undefined){ sum += e.scores[country]; n++; }
-      });
-    });
-    return { country, avg: n? sum/n : null, n };
-  }).sort((a,b)=>{
-    if(a.avg===null && b.avg===null) return 0;
-    if(a.avg===null) return 1;
-    if(b.avg===null) return -1;
-    return b.avg-a.avg;
-  });
+  const ranked = rankCountries(state.adminAllEntries, COUNTRIES, PRELIM_ROUNDS, PRELIM_WEIGHTS);
+
+  if(state.stageConfig.top12 && state.stageConfig.top12.length){
+    const banner = document.createElement("div");
+    banner.className = "final-banner";
+    banner.innerHTML = `&#10003;&nbsp; Top ${TOP12_COUNT} locked: <strong>${state.stageConfig.top12.join(", ")}</strong>`;
+    wrap.appendChild(banner);
+  }
 
   const table = document.createElement("table");
   table.className = "results-table";
-  table.innerHTML = `<thead><tr><th>Rank</th><th>Country</th><th># Scores Counted</th><th>Combined Average</th></tr></thead>`;
+  table.innerHTML = `<thead><tr><th>Rank</th><th>Country</th><th>Portraits</th><th>Costume</th><th>Ao Dai</th><th>Glamshots</th><th>Combined</th></tr></thead>`;
   const tbody = document.createElement("tbody");
-  rows.forEach((row,i)=>{
+  ranked.forEach((row,i)=>{
+    const advancing = i < TOP12_COUNT;
     const rc = i===0?"gold":i===1?"silver":i===2?"bronze":"";
     const tr = document.createElement("tr");
-    tr.innerHTML = `<td><span class="rank-badge ${rc}">${i+1}</span></td><td>${row.country}</td><td class="dim-cell">${row.n} / ${ROUNDS.length*JUDGES.length}</td><td class="score-cell">${row.avg!==null? row.avg.toFixed(2):"—"}</td>`;
+    if(advancing) tr.style.background = "rgba(47,143,91,.06)";
+    const cell = (v)=> v!==null&&v!==undefined ? v.toFixed(1) : `<span class="dim-cell">—</span>`;
+    tr.innerHTML = `<td><span class="rank-badge ${rc}">${i+1}</span></td><td>${row.country}${advancing?' <span style="color:var(--emerald);font-size:11px;">&#9679; advancing</span>':''}</td>
+      <td>${cell(row.breakdown.portraits)}</td><td>${cell(row.breakdown.national_costume)}</td>
+      <td>${cell(row.breakdown.ao_dai)}</td><td>${cell(row.breakdown.glamshots)}</td>
+      <td class="score-cell">${row.combined!==null? row.combined.toFixed(2):"—"}</td>`;
     tbody.appendChild(tr);
   });
   table.appendChild(tbody);
   wrap.appendChild(table);
+
+  const lockBtn = document.createElement("button");
+  lockBtn.className = "btn big";
+  lockBtn.style.marginTop = "20px";
+  lockBtn.textContent = state.stageConfig.top12 ? `Re-lock Top ${TOP12_COUNT}` : `Lock Top ${TOP12_COUNT} & Advance to Semifinals`;
+  lockBtn.onclick = ()=>{
+    const top12 = ranked.slice(0,TOP12_COUNT).map(r=>r.country);
+    state.confirmLock = { type:"top12", list: top12 };
+    render();
+  };
+  wrap.appendChild(lockBtn);
+  return wrap;
+}
+
+function AdminSemifinals(){
+  const wrap = document.createElement("div");
+  if(!(state.stageConfig.top12 && state.stageConfig.top12.length)){
+    const e = document.createElement("div");
+    e.className = "empty-state";
+    e.innerHTML = `<div class="icon">&mdash;</div>Lock the Top ${TOP12_COUNT} from the Preliminary tab first.`;
+    wrap.appendChild(e);
+    return wrap;
+  }
+
+  const note = document.createElement("div");
+  note.className = "note";
+  note.textContent = `Weighted score for the Top ${TOP12_COUNT} only — Opening Wear 33% · Swimsuit 33% · Evening Gown 34%. Preliminary scores no longer count here. Lock the Top ${TOP5_COUNT} once judging is complete to advance them to Finals.`;
+  wrap.appendChild(note);
+
+  const ranked = rankCountries(state.adminAllEntries, state.stageConfig.top12, SEMI_ROUNDS, SEMI_WEIGHTS);
+
+  if(state.stageConfig.top5 && state.stageConfig.top5.length){
+    const banner = document.createElement("div");
+    banner.className = "final-banner";
+    banner.innerHTML = `&#10003;&nbsp; Top ${TOP5_COUNT} locked: <strong>${state.stageConfig.top5.join(", ")}</strong>`;
+    wrap.appendChild(banner);
+  }
+
+  const table = document.createElement("table");
+  table.className = "results-table";
+  table.innerHTML = `<thead><tr><th>Rank</th><th>Country</th><th>Opening Wear (33%)</th><th>Swimsuit (33%)</th><th>Evening Gown (34%)</th><th>Weighted</th></tr></thead>`;
+  const tbody = document.createElement("tbody");
+  ranked.forEach((row,i)=>{
+    const advancing = i < TOP5_COUNT;
+    const rc = i===0?"gold":i===1?"silver":i===2?"bronze":"";
+    const tr = document.createElement("tr");
+    if(advancing) tr.style.background = "rgba(47,143,91,.06)";
+    const cell = (v)=> v!==null&&v!==undefined ? v.toFixed(1) : `<span class="dim-cell">—</span>`;
+    tr.innerHTML = `<td><span class="rank-badge ${rc}">${i+1}</span></td><td>${row.country}${advancing?' <span style="color:var(--emerald);font-size:11px;">&#9679; advancing</span>':''}</td>
+      <td>${cell(row.breakdown.opening_wear)}</td><td>${cell(row.breakdown.swimsuits)}</td><td>${cell(row.breakdown.evening_gowns)}</td>
+      <td class="score-cell">${row.combined!==null? row.combined.toFixed(2):"—"}</td>`;
+    tbody.appendChild(tr);
+  });
+  table.appendChild(tbody);
+  wrap.appendChild(table);
+
+  const lockBtn = document.createElement("button");
+  lockBtn.className = "btn big";
+  lockBtn.style.marginTop = "20px";
+  lockBtn.textContent = state.stageConfig.top5 ? `Re-lock Top ${TOP5_COUNT}` : `Lock Top ${TOP5_COUNT} & Advance to Finals`;
+  lockBtn.onclick = ()=>{
+    const top5 = ranked.slice(0,TOP5_COUNT).map(r=>r.country);
+    state.confirmLock = { type:"top5", list: top5 };
+    render();
+  };
+  wrap.appendChild(lockBtn);
+  return wrap;
+}
+
+function AdminFinals(){
+  const wrap = document.createElement("div");
+  if(!(state.stageConfig.top5 && state.stageConfig.top5.length)){
+    const e = document.createElement("div");
+    e.className = "empty-state";
+    e.innerHTML = `<div class="icon">&mdash;</div>Lock the Top ${TOP5_COUNT} from the Semifinals tab first.`;
+    wrap.appendChild(e);
+    return wrap;
+  }
+
+  const note = document.createElement("div");
+  note.className = "note";
+  note.textContent = `Weighted score for the Top ${TOP5_COUNT} only — Q&A 20% · Final Look 80%. Semifinal scores no longer count here.`;
+  wrap.appendChild(note);
+
+  const ranked = rankCountries(state.adminAllEntries, state.stageConfig.top5, FINALS_ROUNDS, FINALS_WEIGHTS);
+  const placements = ["Miss Sketch Universe","1st Runner-up","2nd Runner-up","3rd Runner-up","4th Runner-up"];
+
+  const podium = document.createElement("div");
+  podium.style.cssText = "display:flex;flex-direction:column;gap:10px;margin-bottom:26px;";
+  ranked.forEach((row,i)=>{
+    const card = document.createElement("div");
+    card.className = "round-row";
+    if(i===0){ card.style.borderColor = "var(--gold)"; card.style.background = "rgba(201,162,39,.08)"; }
+    card.innerHTML = `
+      <div class="rname">
+        <span class="name">${placements[i] || `Place ${i+1}`}</span>
+        <span class="meta">${row.country}</span>
+      </div>
+      <div class="round-row-right"><span class="score-cell">${row.combined!==null? row.combined.toFixed(2):"—"}</span></div>`;
+    podium.appendChild(card);
+  });
+  wrap.appendChild(podium);
+
+  const table = document.createElement("table");
+  table.className = "results-table";
+  table.innerHTML = `<thead><tr><th>Rank</th><th>Country</th><th>Q&amp;A (20%)</th><th>Final Look (80%)</th><th>Weighted</th></tr></thead>`;
+  const tbody = document.createElement("tbody");
+  ranked.forEach((row,i)=>{
+    const rc = i===0?"gold":i===1?"silver":i===2?"bronze":"";
+    const cell = (v)=> v!==null&&v!==undefined ? v.toFixed(1) : `<span class="dim-cell">—</span>`;
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td><span class="rank-badge ${rc}">${i+1}</span></td><td>${row.country}</td>
+      <td>${cell(row.breakdown.qna)}</td><td>${cell(row.breakdown.final_look)}</td>
+      <td class="score-cell">${row.combined!==null? row.combined.toFixed(2):"—"}</td>`;
+    tbody.appendChild(tr);
+  });
+  table.appendChild(tbody);
+  wrap.appendChild(table);
+  return wrap;
+}
+
+function AdminAwards(){
+  const wrap = document.createElement("div");
+  const note = document.createElement("div");
+  note.className = "note";
+  note.textContent = "Highest average score across every judge, all 21 entrants, for each category.";
+  wrap.appendChild(note);
+
+  const grid = document.createElement("div");
+  grid.style.cssText = "display:grid;grid-template-columns:1fr 1fr;gap:16px;";
+  grid.style.marginTop = "8px";
+
+  function awardCard(title, rows){
+    const card = document.createElement("div");
+    card.className = "round-row";
+    card.style.flexDirection = "column";
+    card.style.alignItems = "stretch";
+    card.style.gap = "10px";
+    let inner = `<div class="rname"><span class="name">${title}</span></div>`;
+    if(rows.length===0){
+      inner += `<div class="dim-cell" style="font-size:12.5px;">No scores yet.</div>`;
+    } else {
+      inner += rows.map((r,i)=>{
+        const medal = i===0?"gold":i===1?"silver":i===2?"bronze":"";
+        return `<div style="display:flex;align-items:center;justify-content:space-between;font-size:13px;">
+          <span><span class="rank-badge ${medal}" style="width:20px;height:20px;font-size:10px;margin-right:8px;">${i+1}</span>${r.country}</span>
+          <span class="score-cell" style="font-size:14px;">${r.value}</span>
+        </div>`;
+      }).join("");
+    }
+    card.innerHTML = inner;
+    return card;
+  }
+
+  AWARD_ROUNDS.forEach(a=>{
+    const ranked = COUNTRIES.map(country=>{
+      const avg = roundAverage(state.adminAllEntries[a.roundId], country);
+      return { country, avg };
+    }).filter(r=>r.avg!==null).sort((a,b)=>b.avg-a.avg).slice(0,3)
+      .map(r=>({ country:r.country, value:r.avg.toFixed(2) }));
+    grid.appendChild(awardCard(a.label, ranked));
+  });
+
+  wrap.appendChild(grid);
   return wrap;
 }
 
