@@ -310,6 +310,9 @@ select{
 }
 .score-input-field::-webkit-outer-spin-button,.score-input-field::-webkit-inner-spin-button{-webkit-appearance:none;margin:0;}
 .score-input-field:focus{border-bottom-color:var(--gold);}
+.ded-form{display:grid;grid-template-columns:1fr 1fr 100px 1fr auto;gap:10px;align-items:end;background:var(--navy-elev);border:1px solid var(--hairline);border-radius:12px;padding:16px;margin-bottom:20px;}
+.ded-form label{display:block;font-size:11px;color:var(--text-faint);margin-bottom:5px;letter-spacing:.03em;text-transform:uppercase;}
+@media(max-width:800px){.ded-form{grid-template-columns:1fr 1fr;}}
 
 .setup-banner{
   background:rgba(201,138,39,.12);border:1px solid var(--amber);color:var(--amber);
@@ -674,6 +677,25 @@ async function loadAllVotes(){
   return out;
 }
 
+/* Admin-only score deductions (e.g. late submission penalties) */
+async function loadAllDeductions(){
+  const out = {};
+  if(!firebaseReady) return out;
+  try{
+    const snap = await db.collection("deductions").get();
+    snap.forEach(doc=>{ out[doc.id] = doc.data(); });
+  }catch(e){ console.error(e); }
+  return out;
+}
+async function saveDeduction(roundId, country, points, reason){
+  if(!firebaseReady){ toast("Firebase isn't configured yet — this won't be saved."); return; }
+  await db.collection("deductions").doc(`${roundId}__${country}`).set({ points, reason: reason||"", updatedAt: new Date().toISOString() });
+}
+async function deleteDeduction(roundId, country){
+  if(!firebaseReady) return;
+  await db.collection("deductions").doc(`${roundId}__${country}`).delete();
+}
+
 /* =========================================================
    TABULATION HELPERS
    ========================================================= */
@@ -688,12 +710,24 @@ function roundAverage(entriesForRound, country){
   return vals.length ? vals.reduce((a,b)=>a+b,0)/vals.length : null;
 }
 
+/* Admin-only manual deduction, e.g. a late-submission penalty. Applied on top of
+   the judges' average — never changes the actual scores judges submitted. */
+function getDeduction(deductions, roundId, country){
+  const d = deductions && deductions[`${roundId}__${country}`];
+  return d ? (d.points || 0) : 0;
+}
+function adjustedRoundAverage(entriesForRound, country, roundId, deductions){
+  const avg = roundAverage(entriesForRound, country);
+  if(avg===null) return null;
+  return Math.max(0, avg - getDeduction(deductions, roundId, country));
+}
+
 /* Weighted combined score for one country across a set of rounds. Rounds with no
    scores yet are simply excluded (not treated as zero), so partial data doesn't tank a rank. */
-function weightedScore(allEntries, country, roundIds, weights){
+function weightedScore(allEntries, country, roundIds, weights, deductions){
   let sum = 0, weightUsed = 0;
   roundIds.forEach(rid=>{
-    const avg = roundAverage(allEntries[rid], country);
+    const avg = adjustedRoundAverage(allEntries[rid], country, rid, deductions);
     if(avg!==null){ sum += avg * weights[rid]; weightUsed += weights[rid]; }
   });
   if(weightUsed===0) return null;
@@ -701,11 +735,11 @@ function weightedScore(allEntries, country, roundIds, weights){
 }
 
 /* Ranked list of {country, avg, breakdown} for a set of countries + rounds + weights */
-function rankCountries(allEntries, countryList, roundIds, weights){
+function rankCountries(allEntries, countryList, roundIds, weights, deductions){
   return countryList.map(country=>{
     const breakdown = {};
-    roundIds.forEach(rid=> breakdown[rid] = roundAverage(allEntries[rid], country));
-    const combined = weightedScore(allEntries, country, roundIds, weights);
+    roundIds.forEach(rid=> breakdown[rid] = adjustedRoundAverage(allEntries[rid], country, rid, deductions));
+    const combined = weightedScore(allEntries, country, roundIds, weights, deductions);
     return { country, combined, breakdown };
   }).sort((a,b)=>{
     if(a.combined===null && b.combined===null) return 0;
@@ -736,7 +770,8 @@ const state = {
   stageConfig:{ top12:null, top5:null },
   myVote:null,
   adminAllVotes:null,
-  confirmLock:null, // {type:'top12'|'top5', list:[...]}
+  adminDeductions:null,
+  confirmLock:null, // {type:'top12'|'top5'|'unlock12'|'unlock5', list:[...]}
 };
 
 /* Countries a judge should actually see/score for a given round.
@@ -1292,6 +1327,7 @@ async function refreshAdminData(){
   state.adminAllEntries = await loadAllEntries();
   state.stageConfig = await loadStageConfig();
   state.adminAllVotes = await loadAllVotes();
+  state.adminDeductions = await loadAllDeductions();
   state.loading = false;
   render();
 }
@@ -1307,7 +1343,7 @@ function AdminShell(){
   `;
   const tabs = document.createElement("div");
   tabs.className = "admin-tabs";
-  const tabDefs = [["overview","Overview"],["round","Round Rankings"],["prelim","Preliminary"],["semis","Semifinals"],["finals","Finals"],["awards","Special Awards"]];
+  const tabDefs = [["overview","Overview"],["round","Round Rankings"],["prelim","Preliminary"],["semis","Semifinals"],["finals","Finals"],["awards","Special Awards"],["deductions","Deductions"]];
   tabDefs.forEach(([id,label])=>{
     const b = document.createElement("button");
     b.className = "admin-tab" + (state.adminTab===id?" active":"");
@@ -1343,6 +1379,7 @@ function AdminShell(){
   else if(state.adminTab==="semis") wrap.appendChild(AdminSemifinals());
   else if(state.adminTab==="finals") wrap.appendChild(AdminFinals());
   else if(state.adminTab==="awards") wrap.appendChild(AdminAwards());
+  else if(state.adminTab==="deductions") wrap.appendChild(AdminDeductions());
 
   if(state.confirmLock){
     wrap.appendChild(LockConfirmModal());
@@ -1486,8 +1523,10 @@ function AdminRoundRankings(){
       return e && e.scores[country]!==undefined ? e.scores[country] : null;
     });
     const vals = perJudge.filter(v=>v!==null);
-    const avg = vals.length? vals.reduce((a,b)=>a+b,0)/vals.length : null;
-    return { country, perJudge, avg, n: vals.length };
+    const rawAvg = vals.length? vals.reduce((a,b)=>a+b,0)/vals.length : null;
+    const ded = getDeduction(state.adminDeductions, roundId, country);
+    const avg = rawAvg!==null ? Math.max(0, rawAvg - ded) : null;
+    return { country, perJudge, avg, ded, n: vals.length };
   }).sort((a,b)=>{
     if(a.avg===null && b.avg===null) return 0;
     if(a.avg===null) return 1;
@@ -1504,7 +1543,7 @@ function AdminRoundRankings(){
   const tbody = document.createElement("tbody");
   rows.forEach((row,i)=>{
     const rc = i===0?"gold":i===1?"silver":i===2?"bronze":"";
-    let tr = `<tr><td><span class="rank-badge ${rc}">${i+1}</span></td><td>${row.country}</td>`;
+    let tr = `<tr><td><span class="rank-badge ${rc}">${i+1}</span></td><td>${row.country}${row.ded>0?` <span style="color:var(--crimson);font-size:11px;" title="Deduction applied">&minus;${row.ded.toFixed(1)}</span>`:''}</td>`;
     row.perJudge.forEach(v=>{
       tr += v!==null ? `<td>${v.toFixed(1)}</td>` : `<td class="dim-cell">—</td>`;
     });
@@ -1520,25 +1559,34 @@ function LockConfirmModal(){
   const overlay = document.createElement("div");
   overlay.className = "modal-overlay";
   const { type, list } = state.confirmLock;
-  const label = type==="top12" ? `Top ${TOP12_COUNT} & advance to Semifinals` : `Top ${TOP5_COUNT} & advance to Finals`;
+  const isUnlock = type==="unlock12" || type==="unlock5";
+  let title, body;
+  if(type==="top12"){ title = `Lock the Top ${TOP12_COUNT} & advance to Semifinals?`; body = `This sets the official list based on current scores. You can re-lock later if more scores come in.`; }
+  else if(type==="top5"){ title = `Lock the Top ${TOP5_COUNT} & advance to Finals?`; body = `This sets the official list based on current scores. You can re-lock later if more scores come in.`; }
+  else if(type==="unlock12"){ title = `Unlock the Top ${TOP12_COUNT}?`; body = `This hides Finals scoring from judges again and clears the official Top 5 (if set). Nobody's scores are deleted — you can re-lock anytime.`; }
+  else { title = `Unlock the Top ${TOP5_COUNT}?`; body = `This clears the official finalist list used for placements. Judges can still score Finals for all Top 12 in the meantime. Nobody's scores are deleted.`; }
+
   overlay.innerHTML = `
     <div class="modal">
-      <h3>Lock the ${label}?</h3>
-      <p>This sets the official list based on current scores. You can re-lock later if more scores come in, but judges relying on the current finalist list may need to be notified.</p>
-      <p style="color:var(--gold-bright);font-size:13px;">${list.join(", ")}</p>
+      <h3>${title}</h3>
+      <p>${body}</p>
+      ${list ? `<p style="color:var(--gold-bright);font-size:13px;">${list.join(", ")}</p>` : ""}
       <div class="modal-actions">
         <button class="btn ghost" id="cancelLock">Cancel</button>
-        <button class="btn danger" id="confirmLockBtn">Yes, Lock It In</button>
+        <button class="btn danger" id="confirmLockBtn">${isUnlock ? "Yes, Unlock" : "Yes, Lock It In"}</button>
       </div>
     </div>`;
   overlay.querySelector("#cancelLock").onclick = ()=>{ state.confirmLock=null; render(); };
   overlay.querySelector("#confirmLockBtn").onclick = async ()=>{
     const cfg = Object.assign({}, state.stageConfig);
-    cfg[type] = list;
+    if(type==="top12"){ cfg.top12 = list; }
+    else if(type==="top5"){ cfg.top5 = list; }
+    else if(type==="unlock12"){ cfg.top12 = null; cfg.top5 = null; }
+    else if(type==="unlock5"){ cfg.top5 = null; }
     await saveStageConfig(cfg);
     state.stageConfig = cfg;
     state.confirmLock = null;
-    toast(`${label} locked`);
+    toast(isUnlock ? "Unlocked" : "Locked in");
     render();
   };
   return overlay;
@@ -1548,10 +1596,10 @@ function AdminPreliminary(){
   const wrap = document.createElement("div");
   const note = document.createElement("div");
   note.className = "note";
-  note.textContent = `Combined average across Beauty Portraits, National Costumes, Ao Dai Challenge and Glamshots (equal weight). Lock the Top ${TOP12_COUNT} once judging is complete to advance them to Semifinals.`;
+  note.textContent = `Combined average across Beauty Portraits, National Costumes, Ao Dai Challenge and Glamshots (equal weight). Lock the Top ${TOP12_COUNT} once judging is complete to advance them to Semifinals — or lock early anytime to preview.`;
   wrap.appendChild(note);
 
-  const ranked = rankCountries(state.adminAllEntries, COUNTRIES, PRELIM_ROUNDS, PRELIM_WEIGHTS);
+  const ranked = rankCountries(state.adminAllEntries, COUNTRIES, PRELIM_ROUNDS, PRELIM_WEIGHTS, state.adminDeductions);
 
   if(state.stageConfig.top12 && state.stageConfig.top12.length){
     const banner = document.createElement("div");
@@ -1579,16 +1627,28 @@ function AdminPreliminary(){
   table.appendChild(tbody);
   wrap.appendChild(table);
 
+  const btnRow = document.createElement("div");
+  btnRow.style.cssText = "display:flex;gap:10px;margin-top:20px;flex-wrap:wrap;";
   const lockBtn = document.createElement("button");
   lockBtn.className = "btn big";
-  lockBtn.style.marginTop = "20px";
-  lockBtn.textContent = state.stageConfig.top12 ? `Re-lock Top ${TOP12_COUNT}` : `Lock Top ${TOP12_COUNT} & Advance to Semifinals`;
+  lockBtn.textContent = state.stageConfig.top12 ? `Re-lock Top ${TOP12_COUNT}` : `Lock Top ${TOP12_COUNT} & Preview Semifinals`;
   lockBtn.onclick = ()=>{
     const top12 = ranked.slice(0,TOP12_COUNT).map(r=>r.country);
     state.confirmLock = { type:"top12", list: top12 };
     render();
   };
-  wrap.appendChild(lockBtn);
+  btnRow.appendChild(lockBtn);
+  if(state.stageConfig.top12 && state.stageConfig.top12.length){
+    const unlockBtn = document.createElement("button");
+    unlockBtn.className = "btn ghost";
+    unlockBtn.textContent = `Unlock Top ${TOP12_COUNT}`;
+    unlockBtn.onclick = ()=>{
+      state.confirmLock = { type:"unlock12", list:null };
+      render();
+    };
+    btnRow.appendChild(unlockBtn);
+  }
+  wrap.appendChild(btnRow);
   return wrap;
 }
 
@@ -1607,7 +1667,7 @@ function AdminSemifinals(){
   note.textContent = `Weighted score for the Top ${TOP12_COUNT} only — Opening Wear 33% · Swimsuit 33% · Evening Gown 34%. Preliminary scores no longer count here. Lock the Top ${TOP5_COUNT} once judging is complete to advance them to Finals.`;
   wrap.appendChild(note);
 
-  const ranked = rankCountries(state.adminAllEntries, state.stageConfig.top12, SEMI_ROUNDS, SEMI_WEIGHTS);
+  const ranked = rankCountries(state.adminAllEntries, state.stageConfig.top12, SEMI_ROUNDS, SEMI_WEIGHTS, state.adminDeductions);
 
   if(state.stageConfig.top5 && state.stageConfig.top5.length){
     const banner = document.createElement("div");
@@ -1634,16 +1694,28 @@ function AdminSemifinals(){
   table.appendChild(tbody);
   wrap.appendChild(table);
 
+  const btnRow = document.createElement("div");
+  btnRow.style.cssText = "display:flex;gap:10px;margin-top:20px;flex-wrap:wrap;";
   const lockBtn = document.createElement("button");
   lockBtn.className = "btn big";
-  lockBtn.style.marginTop = "20px";
   lockBtn.textContent = state.stageConfig.top5 ? `Re-lock Top ${TOP5_COUNT}` : `Lock Top ${TOP5_COUNT} & Advance to Finals`;
   lockBtn.onclick = ()=>{
     const top5 = ranked.slice(0,TOP5_COUNT).map(r=>r.country);
     state.confirmLock = { type:"top5", list: top5 };
     render();
   };
-  wrap.appendChild(lockBtn);
+  btnRow.appendChild(lockBtn);
+  if(state.stageConfig.top5 && state.stageConfig.top5.length){
+    const unlockBtn = document.createElement("button");
+    unlockBtn.className = "btn ghost";
+    unlockBtn.textContent = `Unlock Top ${TOP5_COUNT}`;
+    unlockBtn.onclick = ()=>{
+      state.confirmLock = { type:"unlock5", list:null };
+      render();
+    };
+    btnRow.appendChild(unlockBtn);
+  }
+  wrap.appendChild(btnRow);
   return wrap;
 }
 
@@ -1667,7 +1739,7 @@ function AdminFinals(){
 
   // Official placements — computed from the actual Top 5 only
   if(hasTop5){
-    const rankedTop5 = rankCountries(state.adminAllEntries, state.stageConfig.top5, FINALS_ROUNDS, FINALS_WEIGHTS);
+    const rankedTop5 = rankCountries(state.adminAllEntries, state.stageConfig.top5, FINALS_ROUNDS, FINALS_WEIGHTS, state.adminDeductions);
     const placements = ["Miss Sketch Universe","1st Runner-up","2nd Runner-up","3rd Runner-up","4th Runner-up"];
     const head = document.createElement("div");
     head.className = "section-head";
@@ -1703,7 +1775,7 @@ function AdminFinals(){
   head2.innerHTML = `<h3>Full Top ${TOP12_COUNT} Finals Preview</h3><span class="phase-tag">Live preview &middot; updates as scores come in</span>`;
   wrap.appendChild(head2);
 
-  const ranked12 = rankCountries(state.adminAllEntries, state.stageConfig.top12, FINALS_ROUNDS, FINALS_WEIGHTS);
+  const ranked12 = rankCountries(state.adminAllEntries, state.stageConfig.top12, FINALS_ROUNDS, FINALS_WEIGHTS, state.adminDeductions);
   const potentialLabels = ["Potential Miss Sketch Universe","Potential 1st Runner-up","Potential 2nd Runner-up","Potential 3rd Runner-up","Potential 4th Runner-up"];
   const table = document.createElement("table");
   table.className = "results-table";
@@ -1762,7 +1834,7 @@ function AdminAwards(){
 
   AWARD_ROUNDS.forEach(a=>{
     const ranked = COUNTRIES.map(country=>{
-      const avg = roundAverage(state.adminAllEntries[a.roundId], country);
+      const avg = adjustedRoundAverage(state.adminAllEntries[a.roundId], country, a.roundId, state.adminDeductions);
       return { country, avg };
     }).filter(r=>r.avg!==null).sort((a,b)=>b.avg-a.avg).slice(0,3)
       .map(r=>({ country:r.country, value:r.avg.toFixed(2) }));
@@ -1770,6 +1842,84 @@ function AdminAwards(){
   });
 
   wrap.appendChild(grid);
+  return wrap;
+}
+
+function AdminDeductions(){
+  const wrap = document.createElement("div");
+  const note = document.createElement("div");
+  note.className = "note";
+  note.textContent = "Host-only score adjustments — e.g. a late-submission penalty. Deductions subtract points from a country's average in one specific round, and automatically flow into every ranking, lock, and award above. Judges never see this and cannot edit it.";
+  wrap.appendChild(note);
+
+  const form = document.createElement("div");
+  form.className = "ded-form";
+  form.innerHTML = `
+    <div>
+      <label>Round</label>
+      <select id="dedRound">${ROUNDS.map(r=>`<option value="${r.id}">${r.name}</option>`).join("")}</select>
+    </div>
+    <div>
+      <label>Country</label>
+      <select id="dedCountry">${COUNTRIES.map(c=>`<option value="${c}">${c}</option>`).join("")}</select>
+    </div>
+    <div>
+      <label>Points</label>
+      <input type="number" id="dedPoints" min="0" max="10" step="0.1" value="0.5" style="width:100%;background:var(--navy-elev-2);border:1px solid var(--hairline);border-radius:9px;padding:9px 12px;color:var(--text);font-family:inherit;">
+    </div>
+    <div>
+      <label>Reason (optional)</label>
+      <input type="text" id="dedReason" placeholder="e.g. Late submission" style="width:100%;background:var(--navy-elev-2);border:1px solid var(--hairline);border-radius:9px;padding:9px 12px;color:var(--text);font-family:inherit;">
+    </div>
+    <button class="btn" id="dedApply">Apply</button>
+  `;
+  wrap.appendChild(form);
+  form.querySelector("#dedApply").onclick = async ()=>{
+    const roundId = form.querySelector("#dedRound").value;
+    const country = form.querySelector("#dedCountry").value;
+    const points = parseFloat(form.querySelector("#dedPoints").value);
+    const reason = form.querySelector("#dedReason").value.trim();
+    if(isNaN(points) || points<0){ toast("Enter a valid point value"); return; }
+    await saveDeduction(roundId, country, points, reason);
+    state.adminDeductions[`${roundId}__${country}`] = { points, reason, updatedAt:new Date().toISOString() };
+    toast(`Deduction applied: ${country} · ${roundById(roundId).name} · −${points.toFixed(1)}`);
+    render();
+  };
+
+  const entries = Object.entries(state.adminDeductions || {});
+  if(entries.length===0){
+    const e = document.createElement("div");
+    e.className = "empty-state";
+    e.innerHTML = `<div class="icon">&mdash;</div>No deductions applied yet.`;
+    wrap.appendChild(e);
+    return wrap;
+  }
+
+  const table = document.createElement("table");
+  table.className = "results-table";
+  table.innerHTML = `<thead><tr><th>Country</th><th>Round</th><th>Points</th><th>Reason</th><th></th></tr></thead>`;
+  const tbody = document.createElement("tbody");
+  entries.sort((a,b)=> a[0].localeCompare(b[0])).forEach(([key, d])=>{
+    const [roundId, country] = key.split("__");
+    const r = roundById(roundId);
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${country}</td><td>${r? r.name : roundId}</td><td class="score-cell" style="color:var(--crimson);">&minus;${(d.points||0).toFixed(1)}</td><td class="dim-cell">${d.reason||"—"}</td><td></td>`;
+    const removeBtn = document.createElement("button");
+    removeBtn.className = "btn ghost";
+    removeBtn.style.padding = "6px 12px";
+    removeBtn.style.fontSize = "12px";
+    removeBtn.textContent = "Remove";
+    removeBtn.onclick = async ()=>{
+      await deleteDeduction(roundId, country);
+      delete state.adminDeductions[key];
+      toast("Deduction removed");
+      render();
+    };
+    tr.lastElementChild.appendChild(removeBtn);
+    tbody.appendChild(tr);
+  });
+  table.appendChild(tbody);
+  wrap.appendChild(table);
   return wrap;
 }
 
