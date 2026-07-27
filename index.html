@@ -581,7 +581,7 @@ swimsuits:{
 evening_gowns:{
   BRAZIL:["1JLlwyDr1X0Co0w6thCrPaHnkPIytViU4","16ukuiwStkB7rXDB7NTWvP3Qu4_WmEcKU"],
   CAMBODIA:["1f0fSim_YggP2ALm_hmIepNzytuPKdqMQ","1iIqJPXFNajzSeWIJ20liq1Ma4DBn2j0F"],
-  COLOMBIA:["19HsauQy8s6yUgvoQzZkmRW_i9Smd-LCa","1GadQFOOIsr1Cx9QmfTZ0Q4PMFRuY61zg"],
+  COLOMBIA:["1oLeOtPT5yksGkkl0wi4jsLxse0xviAqT","1orkYdg8P4dqX6qNPPuKRPPT9P6IsRNc4"],
   INDIA:["1u4cDCwk7AbxfdfCJiz83MG8cw2ypOuY3","132QGZgHrKWVL_IDi1oy1ZTlX9AwFcU14"],
   INDONESIA:["1itSnySpitbOYt2wTd2uNhpmJaOZGQwAh","1iOg-VS3yiCG-H_Ulvt_KFLsqXme-Jn7_"],
   JAMAICA:["19y-OrlnBXcSEda1kZXhXzqYfPXfwIr_l","1FZ6XKIbJ_2sLoePhes51baf41vwxWZVk"],
@@ -765,6 +765,7 @@ const state = {
   adminRoundSel:ROUNDS[0].id,
   adminDrill:null,
   confirmFinalize:false,
+  confirmUnfinalize:false,
   pendingJudge:null,
   adminAuthed:false,
   stageConfig:{ top12:null, top5:null },
@@ -820,6 +821,7 @@ function render(){
   app.appendChild(main);
 
   if(state.confirmFinalize) app.appendChild(FinalizeModal());
+  if(state.confirmUnfinalize) app.appendChild(UnfinalizeModal());
 }
 
 function Topbar(){
@@ -1076,9 +1078,10 @@ function JudgeRating(){
     wrap.appendChild(banner);
     wrap.appendChild(ResultsTable(state.entry.scores));
     const btnRow = document.createElement("div");
-    btnRow.style.marginTop = "22px";
-    btnRow.innerHTML = `<button class="btn secondary">Back to Rounds</button>`;
-    btnRow.querySelector("button").onclick = ()=>{ state.view="judgeRounds"; render(); };
+    btnRow.style.cssText = "margin-top:22px;display:flex;gap:10px;flex-wrap:wrap;";
+    btnRow.innerHTML = `<button class="btn secondary" id="backToRoundsBtn">Back to Rounds</button><button class="btn ghost" id="unfinalizeBtn">Unfinalize to Edit</button>`;
+    btnRow.querySelector("#backToRoundsBtn").onclick = ()=>{ state.view="judgeRounds"; render(); };
+    btnRow.querySelector("#unfinalizeBtn").onclick = ()=>{ state.confirmUnfinalize=true; render(); };
     wrap.appendChild(btnRow);
     wrap.querySelector("#backRounds").onclick = ()=>{ state.view="judgeRounds"; render(); };
     return wrap;
@@ -1317,6 +1320,35 @@ function FinalizeModal(){
     await saveEntry(state.roundId, state.judge, state.entry);
     state.confirmFinalize = false;
     toast(`${round.name} finalized`);
+    render();
+  };
+  return overlay;
+}
+
+function UnfinalizeModal(){
+  const overlay = document.createElement("div");
+  overlay.className = "modal-overlay";
+  const round = roundById(state.roundId);
+  overlay.innerHTML = `
+    <div class="modal">
+      <h3>Unfinalize ${round.name}?</h3>
+      <p>This reopens your scores for <strong>${state.judge}</strong> in this round so you can edit them. Your existing scores stay exactly as they are until you change and save them — nothing is cleared.</p>
+      <div class="modal-actions">
+        <button class="btn ghost" id="cancelUnfinal">Cancel</button>
+        <button class="btn danger" id="confirmUnfinal">Yes, Unfinalize</button>
+      </div>
+    </div>`;
+  overlay.querySelector("#cancelUnfinal").onclick = ()=>{ state.confirmUnfinalize=false; render(); };
+  overlay.querySelector("#confirmUnfinal").onclick = async ()=>{
+    state.entry.finalized = false;
+    await saveEntry(state.roundId, state.judge, state.entry);
+    state.confirmUnfinalize = false;
+    const roundCountries = countriesForRound(state.roundId);
+    const firstUnscored = roundCountries.findIndex(c=> state.entry.scores[c]===undefined);
+    state.countryIdx = firstUnscored===-1 ? 0 : firstUnscored;
+    const cur = roundCountries[state.countryIdx];
+    state.draftScore = cur!==undefined && state.entry.scores[cur]!==undefined ? state.entry.scores[cur] : 8.5;
+    toast(`${round.name} reopened for editing`);
     render();
   };
   return overlay;
