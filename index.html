@@ -743,7 +743,7 @@ const state = {
    Prelim + Semis always use the full field; Finals rounds are restricted
    to whichever countries have officially advanced. */
 function countriesForRound(roundId){
-  if(roundId==="qna" || roundId==="final_look") return state.stageConfig.top5 || [];
+  if(roundId==="qna" || roundId==="final_look") return state.stageConfig.top12 || [];
   return COUNTRIES;
 }
 
@@ -963,8 +963,8 @@ async function renderJudgeRoundList(holder){
   }
   holder.innerHTML = "";
   PHASES.forEach(phase=>{
-    if(phase==="Finals" && !(state.stageConfig.top5 && state.stageConfig.top5.length)){
-      return; // finalists not announced yet — hide this phase entirely
+    if(phase==="Finals" && !(state.stageConfig.top12 && state.stageConfig.top12.length)){
+      return; // Top 12 not locked yet — nothing to score in Finals
     }
     const sec = document.createElement("div");
     const head = document.createElement("div");
@@ -1649,47 +1649,75 @@ function AdminSemifinals(){
 
 function AdminFinals(){
   const wrap = document.createElement("div");
-  if(!(state.stageConfig.top5 && state.stageConfig.top5.length)){
+  if(!(state.stageConfig.top12 && state.stageConfig.top12.length)){
     const e = document.createElement("div");
     e.className = "empty-state";
-    e.innerHTML = `<div class="icon">&mdash;</div>Lock the Top ${TOP5_COUNT} from the Semifinals tab first.`;
+    e.innerHTML = `<div class="icon">&mdash;</div>Lock the Top ${TOP12_COUNT} from the Preliminary tab first.`;
     wrap.appendChild(e);
     return wrap;
   }
 
+  const hasTop5 = state.stageConfig.top5 && state.stageConfig.top5.length;
+  const top5Set = new Set(hasTop5 ? state.stageConfig.top5 : []);
+
   const note = document.createElement("div");
   note.className = "note";
-  note.textContent = `Weighted score for the Top ${TOP5_COUNT} only — Q&A 20% · Final Look 80%. Semifinal scores no longer count here.`;
+  note.textContent = `Weighted score — Q&A 20% · Final Look 80%. All ${TOP12_COUNT} semifinalists are scored, so you can preview how everyone ranks, but only the official Top ${TOP5_COUNT} count toward placements.`;
   wrap.appendChild(note);
 
-  const ranked = rankCountries(state.adminAllEntries, state.stageConfig.top5, FINALS_ROUNDS, FINALS_WEIGHTS);
-  const placements = ["Miss Sketch Universe","1st Runner-up","2nd Runner-up","3rd Runner-up","4th Runner-up"];
+  // Official placements — computed from the actual Top 5 only
+  if(hasTop5){
+    const rankedTop5 = rankCountries(state.adminAllEntries, state.stageConfig.top5, FINALS_ROUNDS, FINALS_WEIGHTS);
+    const placements = ["Miss Sketch Universe","1st Runner-up","2nd Runner-up","3rd Runner-up","4th Runner-up"];
+    const head = document.createElement("div");
+    head.className = "section-head";
+    head.innerHTML = `<h3>Official Placements</h3><span class="phase-tag">Top ${TOP5_COUNT} only</span>`;
+    wrap.appendChild(head);
+    const podium = document.createElement("div");
+    podium.style.cssText = "display:flex;flex-direction:column;gap:10px;margin-bottom:30px;";
+    rankedTop5.forEach((row,i)=>{
+      const card = document.createElement("div");
+      card.className = "round-row";
+      if(i===0){ card.style.borderColor = "var(--gold)"; card.style.background = "rgba(201,162,39,.08)"; }
+      card.innerHTML = `
+        <div class="rname">
+          <span class="name">${placements[i] || `Place ${i+1}`}</span>
+          <span class="meta">${row.country}</span>
+        </div>
+        <div class="round-row-right"><span class="score-cell">${row.combined!==null? row.combined.toFixed(2):"—"}</span></div>`;
+      podium.appendChild(card);
+    });
+    wrap.appendChild(podium);
+  } else {
+    const warn = document.createElement("div");
+    warn.className = "note";
+    warn.style.borderColor = "var(--amber)";
+    warn.style.color = "var(--amber)";
+    warn.textContent = `Lock the Top ${TOP5_COUNT} from the Semifinals tab to generate official placements. The table below still shows everyone's Finals scores in the meantime.`;
+    wrap.appendChild(warn);
+  }
 
-  const podium = document.createElement("div");
-  podium.style.cssText = "display:flex;flex-direction:column;gap:10px;margin-bottom:26px;";
-  ranked.forEach((row,i)=>{
-    const card = document.createElement("div");
-    card.className = "round-row";
-    if(i===0){ card.style.borderColor = "var(--gold)"; card.style.background = "rgba(201,162,39,.08)"; }
-    card.innerHTML = `
-      <div class="rname">
-        <span class="name">${placements[i] || `Place ${i+1}`}</span>
-        <span class="meta">${row.country}</span>
-      </div>
-      <div class="round-row-right"><span class="score-cell">${row.combined!==null? row.combined.toFixed(2):"—"}</span></div>`;
-    podium.appendChild(card);
-  });
-  wrap.appendChild(podium);
+  // Full Top 12 preview — everyone who was scored in Finals
+  const head2 = document.createElement("div");
+  head2.className = "section-head";
+  head2.innerHTML = `<h3>Full Top ${TOP12_COUNT} Finals Preview</h3><span class="phase-tag">Live preview &middot; updates as scores come in</span>`;
+  wrap.appendChild(head2);
 
+  const ranked12 = rankCountries(state.adminAllEntries, state.stageConfig.top12, FINALS_ROUNDS, FINALS_WEIGHTS);
+  const potentialLabels = ["Potential Miss Sketch Universe","Potential 1st Runner-up","Potential 2nd Runner-up","Potential 3rd Runner-up","Potential 4th Runner-up"];
   const table = document.createElement("table");
   table.className = "results-table";
-  table.innerHTML = `<thead><tr><th>Rank</th><th>Country</th><th>Q&amp;A (20%)</th><th>Final Look (80%)</th><th>Weighted</th></tr></thead>`;
+  table.innerHTML = `<thead><tr><th>Rank</th><th>Country</th><th>Standing</th><th>Q&amp;A (20%)</th><th>Final Look (80%)</th><th>Weighted</th></tr></thead>`;
   const tbody = document.createElement("tbody");
-  ranked.forEach((row,i)=>{
+  ranked12.forEach((row,i)=>{
+    const isOfficial = top5Set.has(row.country);
     const rc = i===0?"gold":i===1?"silver":i===2?"bronze":"";
     const cell = (v)=> v!==null&&v!==undefined ? v.toFixed(1) : `<span class="dim-cell">—</span>`;
+    const standing = potentialLabels[i] || `Rank ${i+1}`;
     const tr = document.createElement("tr");
-    tr.innerHTML = `<td><span class="rank-badge ${rc}">${i+1}</span></td><td>${row.country}</td>
+    if(isOfficial) tr.style.background = "rgba(201,162,39,.05)";
+    tr.innerHTML = `<td><span class="rank-badge ${rc}">${i+1}</span></td><td>${row.country}${isOfficial?' <span style="color:var(--gold-bright);font-size:11px;">&#9733; official finalist</span>':''}</td>
+      <td style="color:${i<5?'var(--gold-bright)':'var(--text-faint)'};font-size:12.5px;">${standing}</td>
       <td>${cell(row.breakdown.qna)}</td><td>${cell(row.breakdown.final_look)}</td>
       <td class="score-cell">${row.combined!==null? row.combined.toFixed(2):"—"}</td>`;
     tbody.appendChild(tr);
