@@ -698,14 +698,46 @@ async function deleteDeduction(roundId, country){
   await db.collection("deductions").doc(`${roundId}__${country}`).delete();
 }
 
+/* Judges excluded from tabulation — their scores stay in the database untouched,
+   they're just skipped when computing averages/rankings. */
+async function loadExcludedJudges(){
+  if(!firebaseReady) return [];
+  try{
+    const doc = await db.collection("config").doc("judges").get();
+    if(doc.exists) return doc.data().excluded || [];
+  }catch(e){ console.error(e); }
+  return [];
+}
+async function saveExcludedJudges(list){
+  if(!firebaseReady){ toast("Firebase isn't configured yet — this won't be saved."); return; }
+  await db.collection("config").doc("judges").set({ excluded: list });
+}
+
+/* Full reset of one judge's scores across every round — deletes their entries entirely. */
+async function resetJudgeScores(judge){
+  if(!firebaseReady){ toast("Firebase isn't configured yet."); return; }
+  const batch = db.batch();
+  ROUNDS.forEach(r=>{
+    const ref = db.collection("entries").doc(`${r.id}__${judge}`);
+    batch.delete(ref);
+  });
+  await batch.commit();
+}
+
 /* =========================================================
    TABULATION HELPERS
    ========================================================= */
 /* Average score for one country in one round, across every judge who has scored it. */
-function roundAverage(entriesForRound, country){
+function activeJudgesList(){
+  const excluded = new Set(state.excludedJudges || []);
+  return JUDGES.filter(j=>!excluded.has(j));
+}
+
+function roundAverage(entriesForRound, country, activeJudges){
   if(!entriesForRound) return null;
+  const judgeList = activeJudges || JUDGES;
   const vals = [];
-  JUDGES.forEach(j=>{
+  judgeList.forEach(j=>{
     const e = entriesForRound[j];
     if(e && e.scores && e.scores[country]!==undefined) vals.push(e.scores[country]);
   });
@@ -718,18 +750,18 @@ function getDeduction(deductions, roundId, country){
   const d = deductions && deductions[`${roundId}__${country}`];
   return d ? (d.points || 0) : 0;
 }
-function adjustedRoundAverage(entriesForRound, country, roundId, deductions){
-  const avg = roundAverage(entriesForRound, country);
+function adjustedRoundAverage(entriesForRound, country, roundId, deductions, activeJudges){
+  const avg = roundAverage(entriesForRound, country, activeJudges);
   if(avg===null) return null;
   return Math.max(0, avg - getDeduction(deductions, roundId, country));
 }
 
 /* Weighted combined score for one country across a set of rounds. Rounds with no
    scores yet are simply excluded (not treated as zero), so partial data doesn't tank a rank. */
-function weightedScore(allEntries, country, roundIds, weights, deductions){
+function weightedScore(allEntries, country, roundIds, weights, deductions, activeJudges){
   let sum = 0, weightUsed = 0;
   roundIds.forEach(rid=>{
-    const avg = adjustedRoundAverage(allEntries[rid], country, rid, deductions);
+    const avg = adjustedRoundAverage(allEntries[rid], country, rid, deductions, activeJudges);
     if(avg!==null){ sum += avg * weights[rid]; weightUsed += weights[rid]; }
   });
   if(weightUsed===0) return null;
@@ -737,11 +769,11 @@ function weightedScore(allEntries, country, roundIds, weights, deductions){
 }
 
 /* Ranked list of {country, avg, breakdown} for a set of countries + rounds + weights */
-function rankCountries(allEntries, countryList, roundIds, weights, deductions){
+function rankCountries(allEntries, countryList, roundIds, weights, deductions, activeJudges){
   return countryList.map(country=>{
     const breakdown = {};
-    roundIds.forEach(rid=> breakdown[rid] = adjustedRoundAverage(allEntries[rid], country, rid, deductions));
-    const combined = weightedScore(allEntries, country, roundIds, weights, deductions);
+    roundIds.forEach(rid=> breakdown[rid] = adjustedRoundAverage(allEntries[rid], country, rid, deductions, activeJudges));
+    const combined = weightedScore(allEntries, country, roundIds, weights, deductions, activeJudges);
     return { country, combined, breakdown };
   }).sort((a,b)=>{
     if(a.combined===null && b.combined===null) return 0;
@@ -774,6 +806,8 @@ const state = {
   myVote:null,
   adminAllVotes:null,
   adminDeductions:null,
+  excludedJudges:[],
+  confirmResetJudge:null,
   confirmLock:null, // {type:'top12'|'top5'|'unlock12'|'unlock5', list:[...]}
 };
 
@@ -824,6 +858,7 @@ function render(){
 
   if(state.confirmFinalize) app.appendChild(FinalizeModal());
   if(state.confirmUnfinalize) app.appendChild(UnfinalizeModal());
+  if(state.confirmResetJudge) app.appendChild(ResetJudgeModal());
 }
 
 function Topbar(){
@@ -1356,12 +1391,40 @@ function UnfinalizeModal(){
   return overlay;
 }
 
+function ResetJudgeModal(){
+  const overlay = document.createElement("div");
+  overlay.className = "modal-overlay";
+  const judge = state.confirmResetJudge;
+  overlay.innerHTML = `
+    <div class="modal">
+      <h3>Reset ${judge}'s scores?</h3>
+      <p>This <strong>permanently deletes</strong> every score ${judge} has submitted, across all rounds — Preliminary, Semifinals, and Finals. This cannot be undone. ${judge} will start from scratch next time they log in.</p>
+      <p style="color:var(--crimson);font-size:13px;">If you just want their scores left out of the results without deleting anything, use "Exclude" instead.</p>
+      <div class="modal-actions">
+        <button class="btn ghost" id="cancelReset">Cancel</button>
+        <button class="btn danger" id="confirmReset">Yes, Delete Everything</button>
+      </div>
+    </div>`;
+  overlay.querySelector("#cancelReset").onclick = ()=>{ state.confirmResetJudge=null; render(); };
+  overlay.querySelector("#confirmReset").onclick = async ()=>{
+    await resetJudgeScores(judge);
+    ROUNDS.forEach(r=>{
+      if(state.adminAllEntries[r.id]) delete state.adminAllEntries[r.id][judge];
+    });
+    state.confirmResetJudge = null;
+    toast(`${judge}'s scores have been reset`);
+    render();
+  };
+  return overlay;
+}
+
 async function refreshAdminData(){
   state.loading = true;
   state.adminAllEntries = await loadAllEntries();
   state.stageConfig = await loadStageConfig();
   state.adminAllVotes = await loadAllVotes();
   state.adminDeductions = await loadAllDeductions();
+  state.excludedJudges = await loadExcludedJudges();
   state.loading = false;
   render();
 }
@@ -1437,9 +1500,19 @@ function AdminOverview(){
   thead += "</tr></thead>";
   table.innerHTML = thead;
   const tbody = document.createElement("tbody");
+  const excludedSet = new Set(state.excludedJudges || []);
   JUDGES.forEach(j=>{
     const tr = document.createElement("tr");
-    let row = `<td>${j}</td>`;
+    const isExcl = excludedSet.has(j);
+    let row = `<td>
+      <div style="display:flex;flex-direction:column;gap:5px;min-width:88px;">
+        <span>${j}${isExcl?' <span style="color:var(--crimson);font-size:10px;">(excluded)</span>':''}</span>
+        <div style="display:flex;gap:4px;">
+          <button class="judge-exclude-btn" data-judge="${j}" style="font-size:10px;padding:3px 7px;border-radius:6px;border:1px solid var(--hairline);background:var(--navy-elev-2);color:${isExcl?'var(--emerald)':'var(--amber)'};cursor:pointer;font-family:inherit;">${isExcl?'Include':'Exclude'}</button>
+          <button class="judge-reset-btn" data-judge="${j}" style="font-size:10px;padding:3px 7px;border-radius:6px;border:1px solid var(--crimson);background:transparent;color:var(--crimson);cursor:pointer;font-family:inherit;">Reset</button>
+        </div>
+      </div>
+    </td>`;
     ROUNDS.forEach(r=>{
       const entry = (state.adminAllEntries[r.id] && state.adminAllEntries[r.id][j]) || {scores:{},finalized:false};
       const roundCountries = countriesForRound(r.id);
@@ -1469,9 +1542,36 @@ function AdminOverview(){
   `;
   wrap.appendChild(legend);
 
+  const note = document.createElement("div");
+  note.className = "note";
+  note.style.marginTop = "14px";
+  note.textContent = "Exclude keeps a judge's scores in the database but leaves them out of every ranking, lock, and award — reversible anytime. Reset permanently deletes everything that judge has scored, across all rounds.";
+  wrap.appendChild(note);
+
   wrap.querySelectorAll(".status-cell").forEach(td=>{
     td.onclick = ()=>{
       state.adminDrill = { roundId: td.dataset.round, judge: td.dataset.judge };
+      render();
+    };
+  });
+
+  wrap.querySelectorAll(".judge-exclude-btn").forEach(btn=>{
+    btn.onclick = async (ev)=>{
+      ev.stopPropagation();
+      const j = btn.dataset.judge;
+      const excluded = new Set(state.excludedJudges || []);
+      if(excluded.has(j)) excluded.delete(j); else excluded.add(j);
+      const list = Array.from(excluded);
+      await saveExcludedJudges(list);
+      state.excludedJudges = list;
+      toast(`${j} ${excluded.has(j) ? "excluded from" : "included in"} results`);
+      render();
+    };
+  });
+  wrap.querySelectorAll(".judge-reset-btn").forEach(btn=>{
+    btn.onclick = (ev)=>{
+      ev.stopPropagation();
+      state.confirmResetJudge = btn.dataset.judge;
       render();
     };
   });
@@ -1551,12 +1651,13 @@ function AdminRoundRankings(){
     wrap.appendChild(warn);
   }
 
+  const excluded = new Set(state.excludedJudges || []);
   const rows = roundCountries.map(country=>{
     const perJudge = JUDGES.map(j=>{
       const e = roundEntries[j];
       return e && e.scores[country]!==undefined ? e.scores[country] : null;
     });
-    const vals = perJudge.filter(v=>v!==null);
+    const vals = JUDGES.map((j,i)=>({j, v:perJudge[i]})).filter(x=>x.v!==null && !excluded.has(x.j)).map(x=>x.v);
     const rawAvg = vals.length? vals.reduce((a,b)=>a+b,0)/vals.length : null;
     const ded = getDeduction(state.adminDeductions, roundId, country);
     const avg = rawAvg!==null ? Math.max(0, rawAvg - ded) : null;
@@ -1571,15 +1672,16 @@ function AdminRoundRankings(){
   const table = document.createElement("table");
   table.className = "results-table";
   let thead = "<thead><tr><th>Rank</th><th>Country</th>";
-  JUDGES.forEach(j=> thead += `<th>${j.replace("Judge ","J")}</th>`);
+  JUDGES.forEach(j=> thead += `<th>${j.replace("Judge ","J")}${excluded.has(j)?' <span title="Excluded from results" style="color:var(--crimson);">&oslash;</span>':''}</th>`);
   thead += "<th>Average</th></tr></thead>";
   table.innerHTML = thead;
   const tbody = document.createElement("tbody");
   rows.forEach((row,i)=>{
     const rc = i===0?"gold":i===1?"silver":i===2?"bronze":"";
     let tr = `<tr><td><span class="rank-badge ${rc}">${i+1}</span></td><td>${row.country}${row.ded>0?` <span style="color:var(--crimson);font-size:11px;" title="Deduction applied">&minus;${row.ded.toFixed(1)}</span>`:''}</td>`;
-    row.perJudge.forEach(v=>{
-      tr += v!==null ? `<td>${v.toFixed(1)}</td>` : `<td class="dim-cell">—</td>`;
+    row.perJudge.forEach((v,idx)=>{
+      const isExcl = excluded.has(JUDGES[idx]);
+      tr += v!==null ? `<td style="${isExcl?'color:var(--text-faint);text-decoration:line-through;':''}">${v.toFixed(1)}</td>` : `<td class="dim-cell">—</td>`;
     });
     tr += `<td class="score-cell">${row.avg!==null? row.avg.toFixed(2): "—"}</td></tr>`;
     tbody.innerHTML += tr;
@@ -1633,7 +1735,7 @@ function AdminPreliminary(){
   note.textContent = `Combined average across Beauty Portraits, National Costumes, Ao Dai Challenge and Glamshots (equal weight). Lock the Top ${TOP12_COUNT} once judging is complete to advance them to Semifinals — or lock early anytime to preview.`;
   wrap.appendChild(note);
 
-  const ranked = rankCountries(state.adminAllEntries, COUNTRIES, PRELIM_ROUNDS, PRELIM_WEIGHTS, state.adminDeductions);
+  const ranked = rankCountries(state.adminAllEntries, COUNTRIES, PRELIM_ROUNDS, PRELIM_WEIGHTS, state.adminDeductions, activeJudgesList());
 
   if(state.stageConfig.top12 && state.stageConfig.top12.length){
     const banner = document.createElement("div");
@@ -1701,7 +1803,7 @@ function AdminSemifinals(){
   note.textContent = `Weighted score for the Top ${TOP12_COUNT} only — Opening Wear 33% · Swimsuit 33% · Evening Gown 34%. Preliminary scores no longer count here. Lock the Top ${TOP5_COUNT} once judging is complete to advance them to Finals.`;
   wrap.appendChild(note);
 
-  const ranked = rankCountries(state.adminAllEntries, state.stageConfig.top12, SEMI_ROUNDS, SEMI_WEIGHTS, state.adminDeductions);
+  const ranked = rankCountries(state.adminAllEntries, state.stageConfig.top12, SEMI_ROUNDS, SEMI_WEIGHTS, state.adminDeductions, activeJudgesList());
 
   if(state.stageConfig.top5 && state.stageConfig.top5.length){
     const banner = document.createElement("div");
@@ -1773,7 +1875,7 @@ function AdminFinals(){
 
   // Official placements — computed from the actual Top 5 only
   if(hasTop5){
-    const rankedTop5 = rankCountries(state.adminAllEntries, state.stageConfig.top5, FINALS_ROUNDS, FINALS_WEIGHTS, state.adminDeductions);
+    const rankedTop5 = rankCountries(state.adminAllEntries, state.stageConfig.top5, FINALS_ROUNDS, FINALS_WEIGHTS, state.adminDeductions, activeJudgesList());
     const placements = ["Miss Sketch Universe","1st Runner-up","2nd Runner-up","3rd Runner-up","4th Runner-up"];
     const head = document.createElement("div");
     head.className = "section-head";
@@ -1809,7 +1911,7 @@ function AdminFinals(){
   head2.innerHTML = `<h3>Full Top ${TOP12_COUNT} Finals Preview</h3><span class="phase-tag">Live preview &middot; updates as scores come in</span>`;
   wrap.appendChild(head2);
 
-  const ranked12 = rankCountries(state.adminAllEntries, state.stageConfig.top12, FINALS_ROUNDS, FINALS_WEIGHTS, state.adminDeductions);
+  const ranked12 = rankCountries(state.adminAllEntries, state.stageConfig.top12, FINALS_ROUNDS, FINALS_WEIGHTS, state.adminDeductions, activeJudgesList());
   const potentialLabels = ["Potential Miss Sketch Universe","Potential 1st Runner-up","Potential 2nd Runner-up","Potential 3rd Runner-up","Potential 4th Runner-up"];
   const table = document.createElement("table");
   table.className = "results-table";
@@ -1868,7 +1970,7 @@ function AdminAwards(){
 
   AWARD_ROUNDS.forEach(a=>{
     const ranked = COUNTRIES.map(country=>{
-      const avg = adjustedRoundAverage(state.adminAllEntries[a.roundId], country, a.roundId, state.adminDeductions);
+      const avg = adjustedRoundAverage(state.adminAllEntries[a.roundId], country, a.roundId, state.adminDeductions, activeJudgesList());
       return { country, avg };
     }).filter(r=>r.avg!==null).sort((a,b)=>b.avg-a.avg).slice(0,3)
       .map(r=>({ country:r.country, value:r.avg.toFixed(2) }));
