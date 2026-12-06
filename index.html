@@ -397,7 +397,7 @@ const SEMI_WEIGHTS = { opening_wear:0.33, swimsuits:0.33, evening_gowns:0.34 };
 const FINALS_ROUNDS = ["qna","final_look"];
 const FINALS_WEIGHTS = { qna:0.20, final_look:0.80 };
 const TOP12_COUNT = 12;
-const TOP5_COUNT = 5;
+const TOP5_COUNT = 6; // number of finalists (name kept for compatibility; now Top 6)
 
 /* Special award categories: highest average score in a single round.
    "National Costume" is Judges' Choice (a vote, not a score) — handled separately. */
@@ -1699,7 +1699,7 @@ function LockConfirmModal(){
   let title, body;
   if(type==="top12"){ title = `Lock the Top ${TOP12_COUNT} & advance to Semifinals?`; body = `This sets the official list based on current scores. You can re-lock later if more scores come in.`; }
   else if(type==="top5"){ title = `Lock the Top ${TOP5_COUNT} & advance to Finals?`; body = `This sets the official list based on current scores. You can re-lock later if more scores come in.`; }
-  else if(type==="unlock12"){ title = `Unlock the Top ${TOP12_COUNT}?`; body = `This hides Finals scoring from judges again and clears the official Top 5 (if set). Nobody's scores are deleted — you can re-lock anytime.`; }
+  else if(type==="unlock12"){ title = `Unlock the Top ${TOP12_COUNT}?`; body = `This hides Finals scoring from judges again and clears the official Top ${TOP5_COUNT} (if set). Nobody's scores are deleted — you can re-lock anytime.`; }
   else { title = `Unlock the Top ${TOP5_COUNT}?`; body = `This clears the official finalist list used for placements. Judges can still score Finals for all Top 12 in the meantime. Nobody's scores are deleted.`; }
 
   overlay.innerHTML = `
@@ -1873,10 +1873,10 @@ function AdminFinals(){
   note.textContent = `Weighted score — Q&A 20% · Final Look 80%. All ${TOP12_COUNT} semifinalists are scored, so you can preview how everyone ranks, but only the official Top ${TOP5_COUNT} count toward placements.`;
   wrap.appendChild(note);
 
-  // Official placements — computed from the actual Top 5 only
+  // Official placements — computed from the actual finalists only
   if(hasTop5){
     const rankedTop5 = rankCountries(state.adminAllEntries, state.stageConfig.top5, FINALS_ROUNDS, FINALS_WEIGHTS, state.adminDeductions, activeJudgesList());
-    const placements = ["Miss Sketch Universe","1st Runner-up","2nd Runner-up","3rd Runner-up","4th Runner-up"];
+    const placements = ["Miss Sketch Universe","1st Runner-up","2nd Runner-up","3rd Runner-up","4th Runner-up","5th Runner-up"];
     const head = document.createElement("div");
     head.className = "section-head";
     head.innerHTML = `<h3>Official Placements</h3><span class="phase-tag">Top ${TOP5_COUNT} only</span>`;
@@ -1912,7 +1912,7 @@ function AdminFinals(){
   wrap.appendChild(head2);
 
   const ranked12 = rankCountries(state.adminAllEntries, state.stageConfig.top12, FINALS_ROUNDS, FINALS_WEIGHTS, state.adminDeductions, activeJudgesList());
-  const potentialLabels = ["Potential Miss Sketch Universe","Potential 1st Runner-up","Potential 2nd Runner-up","Potential 3rd Runner-up","Potential 4th Runner-up"];
+  const potentialLabels = ["Potential Miss Sketch Universe","Potential 1st Runner-up","Potential 2nd Runner-up","Potential 3rd Runner-up","Potential 4th Runner-up","Potential 5th Runner-up"];
   const table = document.createElement("table");
   table.className = "results-table";
   table.innerHTML = `<thead><tr><th>Rank</th><th>Country</th><th>Standing</th><th>Q&amp;A (20%)</th><th>Final Look (80%)</th><th>Weighted</th></tr></thead>`;
@@ -1925,7 +1925,7 @@ function AdminFinals(){
     const tr = document.createElement("tr");
     if(isOfficial) tr.style.background = "rgba(201,162,39,.05)";
     tr.innerHTML = `<td><span class="rank-badge ${rc}">${i+1}</span></td><td>${row.country}${isOfficial?' <span style="color:var(--gold-bright);font-size:11px;">&#9733; official finalist</span>':''}</td>
-      <td style="color:${i<5?'var(--gold-bright)':'var(--text-faint)'};font-size:12.5px;">${standing}</td>
+      <td style="color:${i<TOP5_COUNT?'var(--gold-bright)':'var(--text-faint)'};font-size:12.5px;">${standing}</td>
       <td>${cell(row.breakdown.qna)}</td><td>${cell(row.breakdown.final_look)}</td>
       <td class="score-cell">${row.combined!==null? row.combined.toFixed(2):"—"}</td>`;
     tbody.appendChild(tr);
